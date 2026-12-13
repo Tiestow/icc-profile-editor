@@ -83,7 +83,7 @@ class Preview:
                 raise RuntimeError("Recover the interrupted profile change first")
             if self.pending() and self.device != d:
                 raise RuntimeError(
-                    "Use Recover preview before starting another preview"
+                    "Use Recover changes before starting another preview"
                 )
             target, old = self.snapshot(d)
             if self.device:

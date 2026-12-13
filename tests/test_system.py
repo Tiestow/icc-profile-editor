@@ -360,3 +360,32 @@ def test_invalid_metadata():
                 left,
                 pack(">4s7I", b"dict", 0, 1, 16, start, size, 32, 2) + b"\x00A\xd8\x00",
             )
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [("EDID_md5", "hash"), ("EDID_md5", "other")],
+        [("MAPPING_device_id", "id"), ("EDID_md5", "other"), ("EDID_model", "Model")],
+    ],
+)
+def test_ambiguous_bindings(pairs):
+    from dataclasses import replace
+    from struct import pack
+
+    from icc_editor.lcms import srgb
+    from icc_editor.profile import Profile
+    from icc_editor.system import installation_copy
+    from icc_editor.writer import rebuild
+
+    table = bytearray(pack(">4sIII", b"dict", 0, len(pairs), 16))
+    payload = bytearray()
+    for pair in pairs:
+        for field in pair:
+            raw = field.encode("utf-16-be")
+            table.extend(pack(">II", 16 + 16 * len(pairs) + len(payload), len(raw)))
+            payload.extend(raw)
+    p = Profile(srgb())
+    source = Profile(rebuild(p.data, p.tags | {b"meta": bytes(table + payload)}))
+    with pytest.raises(ValueError):
+        installation_copy(replace(left, edid="hash"), source)

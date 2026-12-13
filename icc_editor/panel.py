@@ -465,7 +465,7 @@ class Panel:
                 result = future.result()
             except Exception as e:
                 if kind == "catalog" or (
-                    kind == "scan" and isinstance(e, InterruptedError)
+                    kind in ("scan", "check") and isinstance(e, InterruptedError)
                 ):
                     continue
                 if self.live.isChecked():
@@ -534,7 +534,10 @@ class Panel:
             )
             if self.live.isChecked():
                 self.submit(
-                    "check", lambda: None if cancel.is_set() else self.preview.check()
+                    "check",
+                    (lambda: self.api.discover(cancel, self.preview.check))
+                    if hasattr(self.api, "discover")
+                    else self.preview.check,
                 )
             elif not self.catalog and hasattr(self.api, "descriptions"):
                 self.submit("catalog", self.api.descriptions)
@@ -556,13 +559,14 @@ class Panel:
         self.pool.shutdown()
         for kind, future in [*self.tasks, ("rollback", pending)]:
             if kind not in ("scan", "catalog") and (error := future.exception()):
-                self.w.attempt(lambda: future_error(error, kind))
+                if kind != "check" or not isinstance(error, InterruptedError):
+                    self.w.attempt(lambda: future_error(error, kind))
 
 
 def future_error(exc, kind):
     reason = str(exc) or "Display service timed out"
     if kind in ("rollback", "recovery"):
-        reason = f"Restoration unverified. {reason}\nReconnect the original monitor and select its original default, then use Recover preview. If another app changed the display, check GNOME Color before retrying."
+        reason = f"Restoration unverified. {reason}\nReconnect the original monitor and select its original default, then use Recover changes. If another app changed the display, check GNOME Color before retrying."
     elif kind in ("preview", "check"):
         reason = (
             f"Preview stopped. {reason} Check the display while rollback completes."

@@ -65,11 +65,11 @@ class Bus:
             raise TimeoutError("Display discovery timed out")
         return min(3, left)
 
-    def discover(self, cancel):
+    def discover(self, cancel, operation=None):
         self.cancel = cancel
         try:
             self.remaining()
-            return self.scan()
+            return self.limited(operation or self.scan, 3)
         finally:
             self.cancel = None
 
@@ -102,14 +102,26 @@ class Bus:
             raise RuntimeError(f"{method} failed · {response.error_name}")
         return response.body
 
+    async def optional(self, request):
+        # Only interrupt reads. A timed-out write may still reach the service.
+        task = asyncio.create_task(request)
+        try:
+            while not task.done():
+                self.remaining()
+                await asyncio.wait((task,), timeout=0.05)
+            return task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
     def call(self, path, iface, method, sig="", *body, fds=()):
         dest = MUTTER if iface == MUTTER else COLOR
         timeout = self.remaining()
-        return self.runner.run(
-            asyncio.wait_for(
-                self.request(dest, path, iface, method, sig, body, fds), timeout
-            )
-        )
+        request = self.request(dest, path, iface, method, sig, body, fds)
+        if self.cancel is not None:
+            request = self.optional(request)
+        return self.runner.run(asyncio.wait_for(request, timeout))
 
     def mutter(self, method, sig="", *body):
         return self.call("/org/gnome/Mutter/DisplayConfig", MUTTER, method, sig, *body)
