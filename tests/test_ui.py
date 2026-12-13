@@ -15,6 +15,17 @@ def app():
 
 @pytest.fixture
 def window(tmp_path, app, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    # A modal error must fail headless CI instead of waiting for user input.
+    unexpected = []
+
+    def record_dialog(box):
+        unexpected.append(box.text())
+        return QMessageBox.Cancel
+
+    monkeypatch.setattr(QMessageBox, "exec", record_dialog)
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -24,6 +35,7 @@ def window(tmp_path, app, monkeypatch):
     yield w
     w.confirm_discard = lambda: True
     w.close()
+    assert not unexpected
 
 
 def test_edit(window, tmp_path):

@@ -38,7 +38,7 @@ jobs:
           ruff check icc_editor tests
           ruff format --check icc_editor tests
       - name: Run headless tests
-        run: python -m pytest -q
+        run: timeout 120s python -m pytest -v -o faulthandler_timeout=30
       - name: Build sdist and wheel
         run: python -m build --no-isolation
       - name: Check clean wheel installation
