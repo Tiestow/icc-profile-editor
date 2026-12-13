@@ -136,3 +136,29 @@ def test_manual_watch(tmp_path, monkeypatch):
     assert seen == [data]
     with pytest.raises(FileExistsError):
         export(path, data)
+
+
+def test_export_alias_and_disk_full(tmp_path, monkeypatch):
+    import errno
+
+    from icc_editor.writer import export
+
+    folder = tmp_path / "icc"
+    folder.mkdir()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    alias = tmp_path / "alias"
+    alias.symlink_to(folder)
+    path = alias / "export.icc"
+    path.symlink_to(tmp_path / "missing")
+    with pytest.raises(FileExistsError):
+        export(path, srgb())
+    assert path.is_symlink()
+
+    def full(*args):
+        raise OSError(errno.ENOSPC, "full")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError, match="full"):
+        export(alias / "other.icc", srgb())
+    assert list(alias.iterdir()) == [path]
+    assert set(tmp_path.iterdir()) == {folder, alias}

@@ -336,7 +336,9 @@ def test_preferences(window, app):
     assert w.side.isHidden() and w.right.isVisible()
     assert w.scheme.currentText() == "Dark"
     assert w.timeout.value() == 39 and w.increments["gamma"].value() == 0.13
-    assert w.width() == 720
+    assert w.width() == max(
+        w.minimumWidth(), min(720, w.screen().availableGeometry().width())
+    )
     assert not w.dirty()
     w.close()
 
@@ -503,3 +505,73 @@ def test_export_privacy(window, tmp_path, monkeypatch, include):
     window.export_json()
     assert json.loads(path.read_text())["monitor"] == ("private" if include else "")
     assert p["monitor"] == "private"
+
+
+@pytest.mark.parametrize(
+    "choice", ["Keep changes", "Revert", "escape", "close", "timeout"]
+)
+def test_decision_dialog(window, choice, app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from test_preview import API, d
+
+    from icc_editor.panel import Decision, Panel
+
+    panel = Panel(window, API())
+    r = Decision(d, 20, None)
+    panel.show_prompt(r)
+    box = panel.dialog
+    if choice == "escape":
+        QTest.keyClick(box, Qt.Key_Escape)
+    elif choice == "close":
+        box.close()
+    elif choice == "timeout":
+        r.deadline = 0
+        assert not r.wait(lambda: False)
+        QTest.qWait(170)
+    else:
+        next(b for b in box.buttons() if b.text() == choice).click()
+    app.processEvents()
+    assert r.done.is_set() and r.accepted == (choice == "Keep changes")
+    assert panel.dialog is None
+
+
+def test_set_default_revert_under_lock(window, tmp_path, monkeypatch, app):
+    from dataclasses import replace
+    from time import monotonic
+
+    from PySide6 import QtWidgets as W
+    from PySide6.QtTest import QTest
+    from test_system import Fake, left
+
+    from icc_editor.lcms import srgb
+    from icc_editor.panel import Panel
+    from icc_editor.preview import Preview
+
+    api = Fake()
+    profiles = []
+    for entry in left.profiles:
+        path = tmp_path / entry.name
+        path.write_bytes(srgb())
+        profiles.append(replace(entry, file=str(path)))
+    api.devices[0] = replace(left, profiles=tuple(profiles))
+    panel = Panel(window, api)
+
+    def wait(fn):
+        end = monotonic() + 3
+        while not fn() and monotonic() < end:
+            QTest.qWait(20)
+        assert fn()
+
+    wait(lambda: panel.monitors.count() > 1)
+    panel.monitors.setCurrentIndex(1)
+    panel.entries.setCurrentIndex(1)
+    monkeypatch.setattr(W.QMessageBox, "exec", lambda self: W.QMessageBox.Yes)
+    panel.default.click()
+    wait(lambda: panel.dialog is not None)
+    with pytest.raises(RuntimeError, match="Another"):
+        Preview(api).acquire()
+    panel.dialog.close()
+    wait(lambda: not panel.busy)
+    assert api.devices[0].default == profiles[0] and len(api.calls) == 2
+    assert not panel.activation.path.exists()

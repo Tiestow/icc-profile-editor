@@ -64,21 +64,57 @@ def select(devices, key):
 
 
 def check_output(curves):
-    # Reject isolated peaks, near-black whites and effectively flat output.
-    samples = np.array(
-        [np.interp([0, 0.9, 1], np.linspace(0, 1, len(c)), c) for c in curves]
-    )
-    black, high, white = samples.T
+    c = np.asarray(curves)
     if (
-        not np.isfinite(curves).all()
-        or curves.min() < 0
-        or curves.max() > 1
-        or white.max() < 0.1
-        or (high - black).mean() < 0.04
+        c.ndim != 2
+        or c.shape[0] != 3
+        or c.shape[1] < 2
+        or c.dtype.kind not in "iuf"
+        or not np.isfinite(c).all()
+        or c.min() < 0
+        or c.max() > 1
     ):
-        raise ValueError(
-            "Output is too dark or lacks tonal range. Increase brightness or reset adjustments before a display write."
+        raise ValueError("Invalid RGB ramp representation")
+    c = c.astype(float)
+    delta = np.diff(c)
+    sampled = resample(c, 256)
+    issues = []
+    if np.max(np.mean(sampled, axis=1)) < 0.05 or c[:, -1].max() < 0.1:
+        issues.append("Output is nearly black or too dark")
+    if np.any((np.abs(np.diff(sampled)) < 1 / 65535).mean(axis=1) > 0.55):
+        issues.append("Excessive flat regions")
+    if np.any((c.max(axis=1) > 0.4) & ((c > 0.25).mean(axis=1) < 0.05)):
+        issues.append("Isolated bright peaks")
+    if sampled[:, 96:160].mean() < 0.04:
+        issues.append("Midtones may be invisible")
+    if np.any(
+        np.percentile(sampled, 95, axis=1) - np.percentile(sampled, 5, axis=1) < 0.08
+    ):
+        issues.append("Insufficient effective tonal range")
+    if np.abs(delta).max() > max(0.3, 2 / (c.shape[1] - 1)):
+        issues.append("Severe discontinuities")
+    if np.max(np.maximum.accumulate(c, axis=1) - c) > 0.1:
+        issues.append("Severe non-monotonic behavior")
+    return issues
+
+
+def resample(c, n):
+    x = np.linspace(0, 1, n)
+    return np.array([np.interp(x, np.linspace(0, 1, len(row)), row) for row in c])
+
+
+def hardware(ramps):
+    if (
+        len(ramps) != 3
+        or len(ramps[0]) < 2
+        or any(
+            len(row) != len(ramps[0])
+            or any(type(v) is not int or not 0 <= v <= 65535 for v in row)
+            for row in ramps
         )
+    ):
+        raise ValueError("Invalid hardware RGB ramps")
+    return len(ramps[0])
 
 
 REGISTRATION_WAIT = 3.0
@@ -179,8 +215,10 @@ class Manager:
                 )
         return False
 
-    def select_existing(self, d, entry):
-        check_output(Profile.open(entry.file).base)
+    def select_existing(self, d, entry, approve=lambda _: False):
+        problems = check_output(Profile.open(entry.file).base)
+        if problems and not approve(problems):
+            raise ValueError(", ".join(problems) + " · confirmation required")
         self.assign(d, entry)
 
     def previous_entry(self, d):
@@ -258,7 +296,7 @@ class Manager:
             raise RuntimeError("colord could not find the installed file")
         return entry
 
-    def install(self, d, data):
+    def install(self, d, data, registered=None):
         try:
             profile = Profile(data)
             check_output(profile.base)
@@ -288,11 +326,13 @@ class Manager:
         try:
             entry = existing or self.registered(d, path, data)
             verify_file(path, data)
+            if registered:
+                registered(entry)
             current = self.target(d)
             if current.default_path == entry.path:
                 if d.default_path != entry.path:
                     self.remember(d)
-                return
+                return entry
             self.current(d)
         except Exception as exc:
             raise RuntimeError(
@@ -301,6 +341,7 @@ class Manager:
         try:
             self.assign(d, entry)
             verify_file(path, data)
+            return entry
         except Exception as exc:
             raise RuntimeError(f"{exc}{fallback}") from exc
 
@@ -315,7 +356,7 @@ def publish_icc(path, data):
         if folder.is_relative_to(watched)
         else (folder.parent if folder.name == "icc" else folder)
     )
-    if staging.stat().st_dev != folder.stat().st_dev:
+    if staging.is_relative_to(watched) or staging.stat().st_dev != folder.stat().st_dev:
         raise OSError(
             "No same-filesystem staging directory outside the monitored ICC folder"
         )
@@ -332,6 +373,18 @@ def publish_icc(path, data):
 def verify_file(path, data):
     if bounded(path, len(data)) != data:
         raise ValueError("Installed file conflict. No existing file was replaced.")
+
+
+def validate_localized(raw):
+    count = number(raw, 8)
+    end = 16 + 12 * count
+    if raw[:8] != b"mluc" + bytes(4) or number(raw, 12) != 12 or end > len(raw):
+        raise ValueError("Invalid localized metadata")
+    for pos in range(16, end, 12):
+        size, start = unpack_from(">II", raw, pos + 4)
+        if start < end or start % 2 or size % 2 or start + size > len(raw):
+            raise ValueError("Truncated localized metadata")
+        raw[start : start + size].decode("utf-16-be")
 
 
 def bindings(tag):
@@ -367,8 +420,8 @@ def bindings(tag):
                 if "\0" in value:
                     raise ValueError("Ambiguous metadata text")
                 fields.append(value)
-            elif raw[:4] != b"mluc" or len(raw) < 16:
-                raise ValueError("Invalid localized metadata")
+            else:
+                validate_localized(raw)
         key, value = fields[:2]
         if not key or key in result:
             raise ValueError("Duplicate or missing metadata key")
@@ -399,6 +452,16 @@ def installation_copy(d, p):
 
     tag = p.tags.get(b"meta", b"")
     entries = bindings(tag) if b"meta" in p.tags else []
+    identifiers = dict(entries)
+    matches = [
+        identifiers[k] == v
+        for k, v in (("MAPPING_device_id", d.id), ("EDID_md5", d.edid))
+        if k in identifiers and v
+    ]
+    if any(matches) and (
+        not all(matches) or identifiers.get("EDID_model", d.model) != d.model
+    ):
+        raise ValueError("Conflicting display identifiers")
     try:
         verify_mapping(d, tag)
         return p.data

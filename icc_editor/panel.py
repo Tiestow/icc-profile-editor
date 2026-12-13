@@ -2,15 +2,39 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from queue import SimpleQueue
 from threading import Event
 from time import monotonic
 
 from PySide6 import QtWidgets as W
 from PySide6.QtCore import QSignalBlocker, QTimer
 
+from .activation import Activation
 from .preview import Preview
 from .system import Manager, check_output, verify_mapping
 from .widgets import button, label, row
+
+
+class Decision:
+    """Worker owns expiry even if the GUI event loop is stalled."""
+
+    def __init__(self, d, seconds, issues):
+        self.device = d
+        self.issues = issues
+        self.deadline = monotonic() + seconds
+        self.done = Event()
+        self.accepted = False
+
+    def answer(self, yes):
+        if not self.done.is_set():
+            self.accepted = yes and monotonic() < self.deadline
+            self.done.set()
+
+    def wait(self, cancelled):
+        while not self.done.wait(0.05):
+            if cancelled() or monotonic() >= self.deadline:
+                self.answer(False)
+        return self.accepted and not cancelled()
 
 
 class Panel:
@@ -19,6 +43,10 @@ class Panel:
         self.api = api
         self.manager = Manager(api)
         self.preview = Preview(api)
+        self.activation = Activation(self.manager)
+        self.prompts = SimpleQueue()
+        self.dialog = None
+        self.closing = Event()
         self.pool = ThreadPoolExecutor(1)
         self.tasks = []
         self.device = None
@@ -27,6 +55,8 @@ class Panel:
         self.refreshing = False
         self.deadline = 0
         self.next_scan = 0
+        self.scan_cancel = Event()
+        self.catalog = api.start_catalog() if hasattr(api, "start_catalog") else None
         self.change_due = 0
         self.busy = False
         self.closed = False
@@ -58,9 +88,7 @@ class Panel:
             "Restore previous…",
             lambda: self.confirm(
                 "Restore the previous profile",
-                lambda d: self.manager.select_existing(
-                    d, self.manager.previous_entry(d)
-                ),
+                previous=True,
             ),
         )
         section.addWidget(self.restore)
@@ -77,9 +105,9 @@ class Panel:
         self.cancel = button("Cancel", self.stop)
         section.addLayout(row(self.apply, self.cancel))
         self.recover = button(
-            "Recover preview…",
+            "Recover changes…",
             lambda: self.confirm(
-                "Restore the interrupted preview's original gamma", self.preview.recover
+                "Restore the interrupted display change", recovery=True
             ),
         )
         self.live.setToolTip(
@@ -92,7 +120,9 @@ class Panel:
             "End preview, install a new ICC and activate it on this target. Excludes pattern effects."
         )
         section.addWidget(self.recover)
-        self.recover.setVisible(self.preview.pending())
+        self.recover.setVisible(
+            (self.preview.pending() or self.activation.path.exists())
+        )
         self.refresh_controls()
         self.timer = QTimer(w)
         self.timer.timeout.connect(self.tick)
@@ -249,7 +279,7 @@ class Panel:
         entry = self.entries.currentData()
         self.confirm(
             f"Set {entry.name} as default",
-            lambda d: self.manager.select_existing(d, entry),
+            entry=entry,
         )
 
     def install(self):
@@ -259,10 +289,76 @@ class Panel:
         data = self.w.generated()
         self.confirm(
             f"Install {self.w.name.text()} and make it the default",
-            lambda d: self.manager.install(d, data),
+            data=data,
         )
 
-    def confirm(self, text, action):
+    def ask(self, d, seconds, issues=None, cancelled=lambda: False):
+        request = Decision(d, seconds, issues)
+        self.prompts.put(request)
+        return request.wait(lambda: self.closing.is_set() or cancelled())
+
+    def show_prompt(self, request):
+        from PySide6.QtCore import Qt
+
+        if request.done.is_set():
+            return
+        box = W.QMessageBox(self.w)
+        self.dialog = box
+        box.setTextFormat(Qt.PlainText)
+        box.setWindowTitle(
+            "Check calibration" if request.issues else "Keep display changes?"
+        )
+        box.setIcon(W.QMessageBox.Warning if request.issues else W.QMessageBox.Question)
+        d = request.device
+        box.setText(f"{d.model} ({d.connector})")
+        yes = box.addButton(
+            "Continue" if request.issues else "Keep changes", W.QMessageBox.AcceptRole
+        )
+        no = box.addButton(
+            "Cancel" if request.issues else "Revert", W.QMessageBox.RejectRole
+        )
+        box.setDefaultButton(no)
+        box.setEscapeButton(no)
+        timer = QTimer(box)
+
+        def update():
+            if request.done.is_set():
+                box.reject()
+                return
+            seconds = max(0, int(request.deadline - monotonic()) + 1)
+            if request.issues:
+                message = (
+                    "The display may become unreadable. Continue only if intentional.\n"
+                    + "\n".join(request.issues)
+                    + f"\nCancel in {seconds} s"
+                )
+            else:
+                message = f"Restore the previous profile automatically in {seconds} s unless you keep these changes."
+            box.setInformativeText(message)
+
+        timer.timeout.connect(update)
+        timer.start(100)
+        update()
+
+        def finish(_):
+            request.answer(box.clickedButton() == yes)
+            timer.stop()
+            self.dialog = None
+            box.deleteLater()
+
+        box.finished.connect(finish)
+        screens = W.QApplication.screens()
+        if any(screen.name() == d.connector for screen in screens):
+            other = next(
+                (screen for screen in screens if screen.name() != d.connector), None
+            )
+            if other:
+                box.setScreen(other)
+                box.move(other.availableGeometry().center() - box.rect().center())
+        box.setWindowModality(Qt.ApplicationModal)
+        box.show()
+
+    def confirm(self, text, *, entry=None, data=None, previous=False, recovery=False):
         d = self.device
         if not d:
             return
@@ -280,17 +376,33 @@ class Panel:
         self.busy = True
         self.refresh_controls()
 
+        seconds = self.w.timeout.value()
+
         def execute():
             try:
                 self.preview.cancel()
             except Exception as exc:
                 future_error(exc, "rollback")
-            if action == self.preview.recover:
-                action(d)
-            else:
-                self.preview.exclusive(lambda: action(d))
+            if recovery and not self.activation.path.exists():
+                return self.preview.recover(d)
 
-        self.submit("recovery" if action == self.preview.recover else "apply", execute)
+            def locked():
+                if recovery:
+                    return self.activation.recover(d)
+                if self.closing.is_set():
+                    raise RuntimeError("Display change cancelled")
+                selected = self.manager.previous_entry(d) if previous else entry
+                return self.activation.run(
+                    d,
+                    selected,
+                    data,
+                    lambda issues: self.ask(d, seconds, issues),
+                    lambda: self.ask(d, seconds),
+                )
+
+            return self.preview.exclusive(locked)
+
+        self.submit("recovery" if recovery else "apply", execute)
         self.w.statusBar().showMessage("Updating display…", 10000)
 
     def submit(self, kind, fn):
@@ -319,6 +431,7 @@ class Panel:
             self.deadline = self.change_due + self.w.timeout.value()
 
     def disable_live(self):
+        self.scan_cancel.set()
         self.cancelled.set()
         self.countdown.clear()
         self.live.setChecked(False)
@@ -333,6 +446,10 @@ class Panel:
         self.submit("rollback", self.preview.cancel)
 
     def tick(self):
+        if not self.dialog and not self.prompts.empty():
+            self.show_prompt(self.prompts.get())
+        if self.catalog and not self.catalog.results.empty():
+            self.w.set_catalog(self.catalog.results.get())
         now = monotonic()
         while self.tasks and self.tasks[0][1].done():
             kind, future = self.tasks.pop(0)
@@ -340,13 +457,16 @@ class Panel:
                 self.countdown.clear()
                 self.busy = False
                 self.next_scan = 0
-                self.recover.setVisible(self.preview.pending())
+                self.recover.setVisible(
+                    (self.preview.pending() or self.activation.path.exists())
+                )
                 self.refresh_controls()
             try:
                 result = future.result()
             except Exception as e:
-                if kind == "catalog":
-                    self.w.set_catalog([])
+                if kind == "catalog" or (
+                    kind == "scan" and isinstance(e, InterruptedError)
+                ):
                     continue
                 if self.live.isChecked():
                     self.stop()
@@ -369,7 +489,10 @@ class Panel:
                     self.w.set_catalog(result)
                 if kind in ("apply", "rollback", "recovery"):
                     self.w.statusBar().showMessage(
-                        "Display updated" if kind == "apply" else "Preview ended", 4000
+                        ("Profile kept" if result else "Previous profile restored")
+                        if kind == "apply"
+                        else "Display recovery complete",
+                        4000,
                     )
         if self.deadline:
             self.live.setText(
@@ -387,24 +510,44 @@ class Panel:
                 self.submit(
                     "preview",
                     lambda: self.preview.update(
-                        d, ramps, lambda: token.is_set() or monotonic() >= deadline
+                        d,
+                        ramps,
+                        lambda: token.is_set() or monotonic() >= deadline,
+                        lambda issues: self.ask(
+                            d, max(0, deadline - monotonic()), issues, token.is_set
+                        ),
                     ),
                 )
         if now >= self.next_scan and not self.tasks:
             self.recover.setVisible(
-                not self.live.isChecked() and self.preview.pending()
+                not self.live.isChecked()
+                and (self.preview.pending() or self.activation.path.exists())
             )
             self.next_scan = now + 4
-            self.submit("scan", self.api.scan)
+            self.scan_cancel = Event()
+            cancel = self.scan_cancel
+            self.submit(
+                "scan",
+                (lambda: self.api.discover(cancel))
+                if hasattr(self.api, "discover")
+                else self.api.scan,
+            )
             if self.live.isChecked():
-                self.submit("check", self.preview.check)
-            elif hasattr(self.api, "descriptions"):
+                self.submit(
+                    "check", lambda: None if cancel.is_set() else self.preview.check()
+                )
+            elif not self.catalog and hasattr(self.api, "descriptions"):
                 self.submit("catalog", self.api.descriptions)
 
     def shutdown(self):
         if self.closed:
             return
         self.closed = True
+        self.closing.set()
+        if self.catalog:
+            self.catalog.stop.set()
+        if self.dialog:
+            self.dialog.reject()
         self.timer.stop()
         self.disable_live()
         pending = self.pool.submit(self.preview.cancel)

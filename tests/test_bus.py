@@ -125,3 +125,17 @@ def test_global_descriptions(tmp_path, monkeypatch):
         "unbound",
         "Original description",
     }
+
+
+def test_discovery_limits(monkeypatch):
+    from threading import Event
+
+    bus = Bus()
+    cancel = Event()
+    cancel.set()
+    with pytest.raises(InterruptedError):
+        bus.discover(cancel)
+    bus.deadline = 1
+    with pytest.raises(TimeoutError):
+        bus.remaining()
+    bus.close()

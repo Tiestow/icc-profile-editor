@@ -6,12 +6,16 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
+from queue import SimpleQueue
+from struct import iter_unpack
+from threading import Event, Thread
+from time import monotonic
 
 from dbus_next import BusType, Message, MessageType
 from dbus_next.aio import MessageBus
 
 from .files import regular
-from .profile import MAX_BYTES, directory, title
+from .profile import MAX_BYTES, number, title
 from .system import Device, Entry
 
 COLOR = "org.freedesktop.ColorManager"
@@ -23,16 +27,54 @@ MUTTER = "org.gnome.Mutter.DisplayConfig"
 def embedded_description(path, mtime, size):
     # colord can normalize or override Title. Cache only the decoded name.
     with regular(path) as source:
-        data = source.read(size + 1)
-    if len(data) != size:
-        return ""
-    return title(directory(data).get(b"desc", b""))
+        header = source.read(132)
+        count = number(header, 128)
+        if not 1 <= count <= 4096 or os.fstat(source.fileno()).st_size != size:
+            return ""
+        table = source.read(12 * count)
+        if len(table) != 12 * count:
+            return ""
+        for key, start, length in iter_unpack(">4sII", table):
+            if key != b"desc" or start < 132 + len(table) or start + length > size:
+                continue
+            source.seek(start)
+            prefix = source.read(min(length, 524))
+            if prefix[:4] == b"mluc" and len(prefix) >= 28:
+                offset = number(prefix, 24)
+                n = min(1024, number(prefix, 20))
+                if offset + n <= length:
+                    source.seek(start + offset)
+                    return source.read(n).decode("utf-16-be", "replace")
+                return ""
+            return title(prefix)
+    return ""
 
 
 class Bus:
     def __init__(self):
         self.runner = asyncio.Runner()
         self.connections = {}
+        self.deadline = None
+        self.cancel = None
+
+    def remaining(self):
+        if self.cancel and self.cancel.is_set():
+            raise InterruptedError("Discovery cancelled")
+        left = self.deadline - monotonic() if self.deadline else 3
+        if left <= 0:
+            raise TimeoutError("Display discovery timed out")
+        return min(3, left)
+
+    def discover(self, cancel):
+        self.cancel = cancel
+        try:
+            self.remaining()
+            return self.scan()
+        finally:
+            self.cancel = None
+
+    def start_catalog(self):
+        return CatalogWatcher()
 
     async def request(self, dest, path, iface, method, sig, body, fds=()):
         kind = BusType.SESSION if dest == MUTTER else BusType.SYSTEM
@@ -62,8 +104,11 @@ class Bus:
 
     def call(self, path, iface, method, sig="", *body, fds=()):
         dest = MUTTER if iface == MUTTER else COLOR
+        timeout = self.remaining()
         return self.runner.run(
-            asyncio.wait_for(self.request(dest, path, iface, method, sig, body, fds), 3)
+            asyncio.wait_for(
+                self.request(dest, path, iface, method, sig, body, fds), timeout
+            )
         )
 
     def mutter(self, method, sig="", *body):
@@ -79,22 +124,31 @@ class Bus:
         v = self.properties(path, "Profile")
         return Entry(path, v.get("Title") or v["ProfileId"], v.get("Filename", ""))
 
+    def limited(self, fn, seconds):
+        previous = self.deadline
+        self.deadline = min(previous or float("inf"), monotonic() + seconds)
+        try:
+            return fn()
+        finally:
+            self.deadline = previous
+
     def catalog(self):
+        return self.limited(self._catalog, 5)
+
+    def _catalog(self):
         # Include unassigned profiles and profiles on other displays.
         paths = self.call(ROOT, COLOR, "GetProfiles")[0]
         entries = []
         for path in paths:
-            try:
-                entries.append(self.profile(path))
-            except RuntimeError:
-                # A profile can disappear during enumeration.
-                continue
+            self.remaining()
+            entries.append(self.profile(path))
         return entries
 
     def descriptions(self):
         entries = self.catalog()
         aliases = []
         for entry in entries:
+            self.remaining()
             path = Path(entry.file)
             try:
                 if not path.is_absolute() or path.is_symlink() or not path.is_file():
@@ -170,6 +224,9 @@ class Bus:
             )
 
     def scan(self):
+        return self.limited(self._scan, 3)
+
+    def _scan(self):
         logical = self.mutter("GetCurrentState")[2]
         active = [m for group in logical if len(group[5]) == 1 for m in group[5]]
         devices = []
@@ -259,3 +316,69 @@ class Bus:
 
     def set_gamma(self, target, ramps):
         self.mutter("SetCrtcGamma", "uuaqaqaq", *target, *ramps)
+
+
+class CatalogWatcher:
+    """Optional reads use their own connection and never queue ahead of rollback."""
+
+    def __init__(self):
+        self.stop = Event()
+        self.results = SimpleQueue()
+        Thread(target=self.run, daemon=True, name="ICC catalogue").start()
+
+    def run(self):
+        bus = Bus()
+        bus.cancel = self.stop
+        dirty = Event()
+
+        def changed(msg):
+            if (
+                msg.message_type == MessageType.SIGNAL
+                and msg.interface == COLOR
+                and msg.member
+                in ("ProfileAdded", "ProfileRemoved", "ProfileChanged", "Changed")
+            ):
+                dirty.set()
+
+        subscribed = None
+        due = 0
+        try:
+            while not self.stop.is_set():
+                if monotonic() >= due or dirty.is_set():
+                    dirty.clear()
+                    try:
+                        connection = bus.connections.get(BusType.SYSTEM)
+                        if (
+                            connection is None
+                            or connection != subscribed
+                            or not connection.connected
+                        ):
+                            try:
+                                bus.runner.run(
+                                    asyncio.wait_for(
+                                        bus.request(
+                                            "org.freedesktop.DBus",
+                                            "/org/freedesktop/DBus",
+                                            "org.freedesktop.DBus",
+                                            "AddMatch",
+                                            "s",
+                                            [
+                                                f"type='signal',sender='{COLOR}',interface='{COLOR}'"
+                                            ],
+                                            (),
+                                        ),
+                                        2,
+                                    )
+                                )
+                                subscribed = bus.connections[BusType.SYSTEM]
+                                subscribed.add_message_handler(changed)
+                            except (OSError, RuntimeError):
+                                pass
+                        self.results.put(bus.limited(bus.descriptions, 6))
+                        due = monotonic() + 120
+                    except Exception:
+                        # Keep the last complete snapshot during service restarts.
+                        due = monotonic() + 30
+                bus.runner.run(asyncio.sleep(0.5))
+        finally:
+            bus.close()

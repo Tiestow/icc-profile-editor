@@ -3,11 +3,12 @@
 import fcntl
 import hashlib
 import json
+import os
 
 import numpy as np
 
 from .presets import atomic, home, read_json
-from .system import Manager, check_output
+from .system import Manager, check_output, hardware, resample
 
 
 def fingerprint(ramps):
@@ -28,7 +29,14 @@ class Preview:
         if self.lock:
             return
         self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        handle = self.path.with_suffix(".lock").open("a")
+        handle = os.fdopen(
+            os.open(
+                self.path.with_suffix(".lock"),
+                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                0o600,
+            ),
+            "r+b",
+        )
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as e:
@@ -55,7 +63,9 @@ class Preview:
 
     def snapshot(self, d):
         Manager(self.api).current(d)
-        return self.api.gamma(d)
+        target, ramps = self.api.gamma(d)
+        hardware(ramps)
+        return target, ramps
 
     def check(self):
         if self.device:
@@ -63,12 +73,14 @@ class Preview:
             if fingerprint(ramps) not in read_json(self.path)["allowed"]:
                 raise RuntimeError("Gamma changed outside this editor")
 
-    def update(self, d, curves, cancelled=lambda: False):
-        check_output(curves)
+    def update(self, d, curves, cancelled=lambda: False, approve=lambda _: False):
+        issues = check_output(curves)
         if cancelled():
             return
         self.acquire()
         try:
+            if self.path.with_name("activation.json").exists():
+                raise RuntimeError("Recover the interrupted profile change first")
             if self.pending() and self.device != d:
                 raise RuntimeError(
                     "Use Recover preview before starting another preview"
@@ -85,17 +97,14 @@ class Preview:
                     "identity": [d.vendor, d.model],
                     "profile": d.journal_profile,
                     "original": old,
+                    "original_hash": fingerprint(old),
                 }
             n = len(old[0])
-            ramps = [
-                np.rint(
-                    np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(c)), c)
-                    * 65535
-                )
-                .astype(int)
-                .tolist()
-                for c in curves
-            ]
+            effective = np.rint(resample(curves, n) * 65535).astype(int)
+            ramps = effective.tolist()
+            issues += check_output(effective / 65535)
+            if issues and not approve(list(dict.fromkeys(issues))):
+                raise ValueError("Extreme preview declined")
             if cancelled():
                 if not self.device:
                     self.release()
@@ -161,6 +170,8 @@ class Preview:
                 ):
                     raise ValueError("Incompatible recovery data")
                 check_output(np.asarray(old) / 65535)
+                if record.get("original_hash", fingerprint(old)) != fingerprint(old):
+                    raise ValueError("Recovery ramps changed")
                 if self.snapshot(d) != (target, current):
                     raise RuntimeError("Controller or gamma changed before restoration")
                 self.api.set_gamma(target, old)

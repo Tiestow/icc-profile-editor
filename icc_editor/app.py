@@ -220,8 +220,10 @@ class Window(W.QMainWindow):
         self.timeout.setRange(10, 60)
         self.timeout.setValue(20)
         self.timeout.setSuffix(" s")
-        self.timeout.setAccessibleName("Live preview timeout")
-        self.settings.addLayout(row(label("Live preview timeout"), self.timeout))
+        self.timeout.setAccessibleName("Preview and confirmation timeout")
+        self.settings.addLayout(
+            row(label("Preview and confirmation timeout"), self.timeout)
+        )
         self.settings.addWidget(label("Slider click increments", True))
         for key, spin in self.increments.items():
             self.settings.addLayout(row(label(key.capitalize()), spin))
