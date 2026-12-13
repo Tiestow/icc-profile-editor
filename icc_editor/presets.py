@@ -6,19 +6,34 @@ from tempfile import NamedTemporaryFile
 from .curves import settings
 
 
-def home(kind="data"):
-    default = Path.home() / ".local" / kind
+def xdg(kind="data"):
+    default = (
+        Path.home()
+        / {
+            "data": ".local/share",
+            "config": ".config",
+            "cache": ".cache",
+            "state": ".local/state",
+        }[kind]
+    )
     path = Path(os.environ.get(f"XDG_{kind.upper()}_HOME", default))
-    return (path if path.is_absolute() else default) / "icc-profile-editor"
+    return path if path.is_absolute() else default
 
 
-def atomic(path, data):
+def home(kind="data"):
+    return xdg(kind) / "icc-profile-editor"
+
+
+def atomic(path, data, *, exclusive=False):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, delete=False) as f:
+    with NamedTemporaryFile(dir=path.parent, delete=not exclusive) as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(f.name, path)
+        if exclusive:
+            os.link(f.name, path)
+        else:
+            os.replace(f.name, path)
 
 
 def read_json(path):
@@ -63,6 +78,8 @@ def checked(p):
 class Library:
     def __init__(self, root=None):
         self.path = (root or home()) / "presets.json"
+        if root is None and not self.path.exists():
+            self.migrate()
         self.items = {}
         if self.path.exists():
             records = read_json(self.path)
@@ -71,6 +88,27 @@ class Library:
             for record in records:
                 p = checked(record)
                 self.items[p["name"]] = p
+
+    def migrate(self):
+        old = Path.home() / ".local/data/icc-profile-editor/presets.json"
+        if old.is_symlink() or old.parent.is_symlink() or not old.is_file():
+            return
+        try:
+            records = read_json(old)
+            if not isinstance(records, list):
+                return
+            for record in records:
+                checked(record)
+        except ValueError:
+            return
+        try:
+            atomic(
+                self.path,
+                json.dumps(records, ensure_ascii=False).encode(),
+                exclusive=True,
+            )
+        except FileExistsError:
+            pass
 
     def save(self, p, previous=None):
         p = checked(p)

@@ -3,14 +3,14 @@
 import sys
 from pathlib import Path
 
-from .presets import atomic, home
+from .presets import atomic, xdg
 
 
 def install():
     python = sys.executable
     if any(c in python for c in '\n\r"\\$`%'):
         raise ValueError("Choose a simpler installation path")
-    data = home().parent
+    data = xdg()
     package = Path(__file__).parent
     name = "icc-profile-editor"
     desktop = (package / (name + ".desktop")).read_text()
