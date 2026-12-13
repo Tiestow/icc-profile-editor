@@ -21,7 +21,7 @@ def metadata(tag):
             pair.append(
                 tag[start : start + min(size, 2048)].decode("utf-16-be", "replace")
             )
-        yield "  ".join(pair)
+        yield tuple(pair)
 
 
 def response(tag):
@@ -99,7 +99,7 @@ def report(p):
             "  ".join(k.decode("ascii", "replace") for k in t),
             "",
             "Metadata",
-            *metadata(t.get(b"meta", b"")),
+            *("  ".join(pair) for pair in metadata(t.get(b"meta", b""))),
         ]
     )
     return "\n".join(lines)
