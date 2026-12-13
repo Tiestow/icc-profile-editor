@@ -10,5 +10,5 @@ Each phase builds on the preceding checkpoint.
 - [x] P2 Exercise debounced preview, cancellation and rollback with fakes.
 - [x] P3 Check generated patterns and independent comparison windows.
 - [x] P4 Test preview-only cross-channel effects and isolation from ICC.
-- [ ] P5 Verify packaging, launcher, documentation, themes and full suite.
+- [x] P5 Verify packaging, launcher, documentation, themes and full suite.
 - [ ] Manual hardware acceptance with owner permission, including Wayland preview, rollback and persistence.

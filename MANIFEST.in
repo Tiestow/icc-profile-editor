@@ -1,0 +1,3 @@
+include requirements-dev.txt
+include docs/*.md docs/decisions/*.md docs/engineering/LICENSE
+include tasks/*.md
