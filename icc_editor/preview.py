@@ -83,7 +83,7 @@ class Preview:
                 record = {
                     "device": d.key,
                     "identity": [d.vendor, d.model],
-                    "profile": [p.path for p in d.profiles[:1]],
+                    "profile": d.journal_profile,
                     "original": old,
                 }
             n = len(old[0])
@@ -141,7 +141,7 @@ class Preview:
             if (
                 record.get("identity", [d.vendor, d.model]) != [d.vendor, d.model]
                 or record["device"] != d.key
-                or record["profile"] != [p.path for p in d.profiles[:1]]
+                or record["profile"] != d.journal_profile
             ):
                 raise RuntimeError(
                     "Select the original display and default profile for recovery"

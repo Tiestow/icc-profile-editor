@@ -49,6 +49,27 @@ def test_configuration_changed(monkeypatch):
         bus, "mutter", lambda *args: [0, [], [[0, 0, 1, 0, True, [monitor]]]]
     )
     assert bus.scan()[0].enabled
+    from icc_editor.system import Entry
+
+    properties["Profiles"] = ["/a", "/b"]
+    monkeypatch.setattr(bus, "profile", lambda path: Entry(path, path, ""))
+
+    def call(path, iface, method, sig, *args):
+        if method == "GetDevicesByKind":
+            return [["/display"]]
+        assert (path, iface, method, sig, args) == (
+            "/display",
+            "org.freedesktop.ColorManager.Device",
+            "GetProfileForQualifiers",
+            "as",
+            (["*"],),
+        )
+        return ["/b"]
+
+    monkeypatch.setattr(bus, "call", call)
+    device = bus.scan()[0]
+    assert device.default.path == "/b"
+    assert [p.path for p in device.profiles] == ["/a", "/b"]
     monitor[3] = "2"
     assert not bus.scan()[0].enabled
 

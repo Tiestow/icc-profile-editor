@@ -4,7 +4,7 @@
 
 Open an ICC or ICM file, or create a generic **New sRGB** document. To work
 from GNOME, select the **Target monitor** by model and connector and choose
-**Open current profile**. The first associated entry is the active default.
+**Open current profile**. The sidebar shows the default returned by colord separately from the list of associations.
 Use **Open** for a different entry. Check **Source** above the export description.
 **Load on monitor switch** opts into opening defaults on selection. Otherwise
 changing targets keeps the document. Cancelling a load also keeps the document.

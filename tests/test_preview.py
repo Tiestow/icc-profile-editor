@@ -136,7 +136,9 @@ def test_changed_profile_and_busy_writer(tmp_path):
     p.update(d, linear())
     with pytest.raises(RuntimeError, match="Another"):
         Preview(api, tmp_path).exclusive(lambda: pytest.fail("concurrent write"))
-    api.devices = [replace(d, profiles=(Entry("/new", "new", ""),))]
+    api.devices = [
+        replace(d, default_path="/new", profiles=(Entry("/new", "new", ""),))
+    ]
     with pytest.raises(RuntimeError, match="default"):
         p.cancel()
     assert p.pending()

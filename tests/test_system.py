@@ -4,14 +4,29 @@ from icc_editor.system import Device, Entry, Manager, select
 
 a = Entry("/a", "A", "/a.icc")
 b = Entry("/b", "B", "/b.icc")
-left = Device("/left", "id", "DP-1", "Vendor", "Model", "serial", True, (a, b))
-right = Device("/right", "other", "DP-2", "Vendor", "Model", "two", True, (b,))
+left = Device(
+    "/left",
+    "id",
+    "DP-1",
+    "Vendor",
+    "Model",
+    "serial",
+    True,
+    (a, b),
+    default_path=a.path,
+)
+right = Device(
+    "/right", "other", "DP-2", "Vendor", "Model", "two", True, (b,), default_path=b.path
+)
 
 
 class Fake:
     def __init__(self):
         self.devices = [left, right]
         self.calls = []
+
+    def relation(self, d, path):
+        return "hard"
 
     def scan(self):
         return self.devices
@@ -22,7 +37,9 @@ class Fake:
             from dataclasses import replace
 
             self.devices[0] = replace(
-                d, profiles=tuple(sorted(d.profiles, key=lambda x: x.path != args[0]))
+                d,
+                default_path=args[0],
+                profiles=tuple(sorted(d.profiles, key=lambda x: x.path != args[0])),
             )
 
 
@@ -58,7 +75,7 @@ def test_install(tmp_path, monkeypatch):
     def add(d, method, *args):
         assert method == "AddProfile"
         assert args == ("hard", b.path)
-        api.devices[0] = replace(left, profiles=(b, a))
+        api.devices[0] = replace(left, profiles=(b, a), default_path=b.path)
 
     api.device_call = add
     source = srgb()
@@ -159,7 +176,9 @@ def test_partial_install(tmp_path, monkeypatch, stage):
 
     def lookup(file):
         if stage == "Registration":
-            api.devices[0] = replace(left, profiles=(Entry("/c", "C", ""), a))
+            api.devices[0] = replace(
+                left, default_path="/c", profiles=(Entry("/c", "C", ""), a)
+            )
         return Entry("/c", "C", "") if stage == "Association" else b
 
     api.lookup = lookup
@@ -186,7 +205,7 @@ def test_retry_existing_auto_activation_preserves_restore(tmp_path, monkeypatch)
     path.write_bytes(data)
 
     def lookup(file):
-        api.devices[0] = replace(left, profiles=(b, a))
+        api.devices[0] = replace(left, profiles=(b, a), default_path=b.path)
         return b
 
     api.lookup = lookup
@@ -216,3 +235,48 @@ def test_set_existing_refuses_black(tmp_path):
     with pytest.raises(ValueError, match="too dark"):
         Manager(api, tmp_path).select_existing(left, Entry("/c", "Black", str(file)))
     assert not api.calls
+
+
+@pytest.mark.parametrize("mode", ["delayed", "soft", "conflict", "ignored"])
+def test_verify_activation(mode, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from icc_editor import system
+
+    monkeypatch.setattr(system.time, "sleep", lambda _: None)
+    api = Fake()
+    c = Entry("/c", "Other", "")
+    device = replace(left, profiles=(b, a, c), default_path=a.path)
+    api.devices[0] = device
+    calls = []
+    reads = 0
+
+    def scan():
+        nonlocal reads
+        if calls:
+            reads += 1
+            if mode == "conflict":
+                api.devices[0] = replace(device, default_path=c.path)
+            if (mode == "delayed" and reads >= 3) or len(calls) == 2:
+                api.devices[0] = replace(device, default_path=b.path)
+        return api.devices
+
+    api.scan = scan
+    api.device_call = lambda d, *args: calls.append((d.path, *args))
+    api.relation = lambda d, path: "soft" if mode == "soft" else "hard"
+    m = Manager(api, tmp_path)
+    m.assign(device, replace(a, name="Changed title"))
+    assert not calls
+    if mode in ("ignored", "conflict"):
+        with pytest.raises(
+            RuntimeError, match="changed" if mode == "conflict" else "confirm"
+        ):
+            m.assign(device, b)
+    else:
+        m.assign(device, b)
+        assert m.previous_entry(api.devices[0]) == a
+    expected = [(device.path, "MakeProfileDefault", b.path)]
+    if mode == "soft":
+        expected.append((device.path, "AddProfile", "hard", b.path))
+    assert calls == expected
+    assert api.devices[0].profiles == (b, a, c) and api.devices[1] == right

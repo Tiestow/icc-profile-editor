@@ -137,15 +137,17 @@ class Panel:
 
     def open_default(self):
         d = self.device
-        if d and d.profiles:
-            self.w.attempt(lambda: self.w.open_file(d.profiles[0].file, d.key))
+        if d and d.default:
+            self.w.attempt(lambda: self.w.open_file(d.default.file, d.key))
 
     def refresh_controls(self):
         live = self.live.isChecked()
         active = bool(self.device and self.device.enabled and not self.busy)
         self.monitors.setEnabled(not live and not self.busy)
         self.entries.setEnabled(not live and self.entries.count() > 0 and not self.busy)
-        self.open_current.setEnabled(self.entries.isEnabled())
+        self.open_current.setEnabled(
+            bool(self.entries.isEnabled() and self.device.default)
+        )
         self.mismatch_label.setVisible(self.mismatch())
         self.open.setEnabled(self.entries.isEnabled())
         self.default.setEnabled(active and self.entries.isEnabled())
@@ -173,7 +175,13 @@ class Panel:
         if d:
             for p in d.profiles:
                 self.entries.addItem(p.name, p)
-            current = d.profiles[0].name if d.profiles else "None"
+                if p.path == d.default_path:
+                    self.entries.setCurrentIndex(self.entries.count() - 1)
+            current = (
+                d.default.name
+                if d.default
+                else ("None" if d.enabled else "Unavailable")
+            )
             self.details.setText(
                 f"{d.vendor}\n"
                 + ("RGB · colord" if d.enabled else "Unavailable or mirrored")
@@ -181,7 +189,7 @@ class Panel:
             )
             self.details.setToolTip("Default profile · " + current)
             self.w.device_info.setPlainText(
-                f"{d.vendor} {d.model}\n{d.connector}\n\nAssociated profiles (default first)\n"
+                f"{d.vendor} {d.model}\n{d.connector}\n\nAssociated profiles\n"
                 + "\n\n".join(f"{p.name}\n{Path(p.file).name}" for p in d.profiles)
             )
         else:
@@ -195,7 +203,19 @@ class Panel:
     def display(self, devices):
         old = self.device
         self.devices = devices
-        if self.live.isChecked() and old not in devices:
+        if (
+            self.live.isChecked()
+            and old
+            and not any(
+                device.enabled
+                and device.key == old.key
+                and device.path == old.path
+                and device.default_path == old.default_path
+                and device.model == old.model
+                and device.vendor == old.vendor
+                for device in devices
+            )
+        ):
             self.stop()
         if devices and devices == [
             self.monitors.itemData(i) for i in range(1, self.monitors.count())

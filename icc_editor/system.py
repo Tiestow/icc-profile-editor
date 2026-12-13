@@ -30,6 +30,18 @@ class Device:
     enabled: bool
     profiles: tuple[Entry, ...]
     edid: str = ""
+    default_path: str = ""
+
+    def associated(self, path):
+        return next((entry for entry in self.profiles if entry.path == path), None)
+
+    @property
+    def default(self):
+        return self.associated(self.default_path)
+
+    @property
+    def journal_profile(self):
+        return [self.default_path] if self.default_path else []
 
     @property
     def key(self):
@@ -84,7 +96,7 @@ class Manager:
 
     def current(self, d):
         found = self.target(d)
-        if found.profiles[:1] != d.profiles[:1]:
+        if found.default_path != d.default_path:
             raise RuntimeError("The default profile changed. Refresh and retry.")
         return found
 
@@ -95,35 +107,35 @@ class Manager:
         saved = read_json(record)
         if isinstance(saved, dict):
             # A failed attempt may have left the original default in place.
-            if d.profiles and saved.get("previous") == d.profiles[0].path:
+            if d.default_path and saved.get("previous") == d.default_path:
                 return saved.get("fallback")
             return saved.get("previous")
         return saved
 
     def remember(self, d):
-        if d.profiles:
-            saved = {"previous": d.profiles[0].path, "fallback": self.previous(d)}
+        if d.default_path:
+            saved = {"previous": d.default_path, "fallback": self.previous(d)}
             atomic(self.record(d), json.dumps(saved).encode())
 
     def assign(self, d, entry):
         current = self.current(d)
-        if current.profiles[:1] == (entry,):
+        if current.default_path == entry.path:
             return
         self.remember(d)
         self.activate(d, entry)
 
     def activate(self, d, entry):
         current = self.current(d)
-        if entry not in current.profiles:
+        if not current.associated(entry.path):
             try:
                 self.api.device_call(current, "AddProfile", "hard", entry.path)
                 updated = self.target(d)
-                if entry not in updated.profiles:
+                if not updated.associated(entry.path):
                     raise RuntimeError("colord did not confirm the association")
-                if updated.profiles[0] == entry:
+                if updated.default_path == entry.path:
                     return
                 current = self.current(d)
-                if entry not in current.profiles:
+                if not current.associated(entry.path):
                     raise RuntimeError("Association disappeared")
             except Exception as exc:
                 raise RuntimeError(
@@ -131,10 +143,37 @@ class Manager:
                 ) from exc
         try:
             self.api.device_call(current, "MakeProfileDefault", entry.path)
-            if self.target(d).profiles[:1] != (entry,):
-                raise RuntimeError("colord did not confirm the requested default")
+            if self.confirmed(d, entry.path):
+                return
+            # colord 1.4.8 skips internal slot zero during soft promotion.
+            # Only upgrade a confirmed residual soft mapping, in place.
+            if self.api.relation(d, entry.path) == "soft":
+                current = self.current(d)
+                if not current.associated(entry.path):
+                    raise RuntimeError("Association disappeared")
+                self.api.device_call(current, "AddProfile", "hard", entry.path)
+                if self.confirmed(d, entry.path):
+                    return
+            raise RuntimeError(
+                "colord did not confirm the requested default. Check GNOME Color before retrying."
+            )
         except Exception as exc:
             raise RuntimeError(f"Activation failed. {exc}") from exc
+
+    def confirmed(self, d, path):
+        for delay in (0, 0.05, 0.15, 0.3):
+            if delay:
+                time.sleep(delay)
+            current = self.target(d)
+            if not current.associated(path):
+                raise RuntimeError("Association disappeared")
+            if current.default_path == path:
+                return True
+            if current.default_path != d.default_path:
+                raise RuntimeError(
+                    "Default changed externally. Refresh before retrying."
+                )
+        return False
 
     def select_existing(self, d, entry):
         check_output(Profile.open(entry.file).base)
@@ -205,8 +244,8 @@ class Manager:
             entry = self.registered(d, path, data)
             verify_file(path, data)
             current = self.target(d)
-            if current.profiles[:1] == (entry,):
-                if d.profiles[:1] != (entry,):
+            if current.default_path == entry.path:
+                if d.default_path != entry.path:
                     self.remember(d)
                 return
             self.current(d)

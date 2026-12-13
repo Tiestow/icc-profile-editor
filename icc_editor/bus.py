@@ -112,6 +112,15 @@ class Bus:
                 and v.get("Colorspace") == "rgb"
             )
             profiles = tuple(self.profile(p) for p in v["Profiles"])
+            default = ""
+            if profiles and enabled:
+                default = self.call(
+                    path, COLOR + ".Device", "GetProfileForQualifiers", "as", ["*"]
+                )[0]
+                if default not in v["Profiles"]:
+                    raise RuntimeError(
+                        "Profile associations changed during discovery. Refresh displays."
+                    )
             devices.append(
                 Device(
                     path,
@@ -123,9 +132,13 @@ class Bus:
                     enabled,
                     profiles,
                     meta.get("OutputEdidMd5", ""),
+                    default,
                 )
             )
         return devices
+
+    def relation(self, d, path):
+        return self.call(d.path, COLOR + ".Device", "GetProfileRelation", "o", path)[0]
 
     def device_call(self, d, method, *args):
         self.call(

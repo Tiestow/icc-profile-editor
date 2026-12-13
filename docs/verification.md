@@ -62,3 +62,23 @@ through a Unix file descriptor. This leaves real desktop registration unverified
 - [ ] Test Ctrl and Shift clicks, linked-channel undo, fractional scaling and
   preference restoration. Check repeated edits, closing during preview, timeout,
   interrupted recovery and another instance on the approved setup.
+
+## Default activation on colord 1.4.8
+
+The owner verified installation, registration and association on Ubuntu GNOME
+Wayland. The editor reported an unconfirmed default and the previous selection
+remained. Manual activation with colormgr succeeded.
+
+The [device API](https://www.freedesktop.org/software/colord/gtk-doc/Device.html)
+defines wildcard qualifier lookup as a default query. The [1.4.8 daemon](https://github.com/hughsie/colord/blob/1.4.8/src/cd-device.c#L880-L890)
+skips internal index zero during promotion. Its public list groups soft EDID
+profiles last. The exact relation and internal ordering during the incident
+are unknown. The editor requests activation once and rechecks the default.
+Only a still-soft mapping with the old default unchanged qualifies for an
+in-place hard upgrade followed by verification.
+
+- [ ] Repeat Apply on the intended monitor and compare the wildcard result,
+  GNOME Color selection and visible output. Check the other monitor is unchanged.
+- [ ] Verify Restore previous, including after login. If activation fails,
+  record the relation and whether the wildcard result changed before manual
+  activation. Keep machine-specific identifiers private.

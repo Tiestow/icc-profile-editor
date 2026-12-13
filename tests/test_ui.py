@@ -168,9 +168,13 @@ def test_monitor_source_protection(window, tmp_path, monkeypatch):
 
     f = tmp_path / "a.icc"
     window.write(f)
-    left = replace(d, profiles=(Entry("/a", "Default A", str(f)),))
+    left = replace(d, default_path="/a", profiles=(Entry("/a", "Default A", str(f)),))
     right = replace(
-        d, id="right", connector="DP-3", profiles=(Entry("/b", "B", str(f)),)
+        d,
+        id="right",
+        connector="DP-3",
+        default_path="/b",
+        profiles=(Entry("/b", "B", str(f)),),
     )
     api = API()
     api.devices = [left, right]
