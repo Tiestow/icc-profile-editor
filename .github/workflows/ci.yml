@@ -16,12 +16,19 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       PIP_ONLY_BINARY: ':all:'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
+      - name: Provide Qt runtime libraries without root
+        run: |
+          mkdir -p "$RUNNER_TEMP/qt-libs"
+          cd "$RUNNER_TEMP/qt-libs"
+          apt-get download libegl1 libxkbcommon0 liblcms2-2
+          for package in *.deb; do dpkg-deb --extract "$package" .; done
+          echo "LD_LIBRARY_PATH=$PWD/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: Install development tools
         run: |
           python -m pip install 'setuptools>=77' build
