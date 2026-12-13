@@ -90,3 +90,18 @@ changing the description. This does not isolate a name collision from a content
 or registration ID collision. Verify the amber warning against a second display,
 then repeat Apply with identical bytes under a different filename and confirm
 the existing registration is reused.
+
+## ICC publication and stale registrations
+
+The owner observed a colord object pointing at a vanished temporary filename
+while the final ICC existed. The file's SHA-256 determines its installed name.
+The colord identifier uses `icc-` plus MD5 of the complete file. The embedded
+ICC profile ID is a separate field. Duplicate descriptions alone do not
+explain the observed filename.
+
+- [ ] Apply a new mild edit on the approved GNOME setup. Observe creation
+  events in the ICC directory and verify only the complete final file appears.
+- [ ] Verify colord lookup by filename and by content ID returns the same
+  object with the correct filename. Check association, default and restoration.
+- [ ] If an old temporary registration remains, verify the recovery message,
+  then repeat after signing back in. Check that unrelated profiles remain intact.

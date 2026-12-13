@@ -2,9 +2,11 @@
 
 import hashlib
 import json
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 
@@ -230,10 +232,22 @@ class Manager:
             self.api.register(path, data)
         except Exception as exc:
             # Mutter may have registered it between lookup and creation.
+            conflict = str(exc).endswith(".AlreadyExists")
+            if conflict:
+                candidate = self.api.by_content_id(data, path.parent)
+                if candidate:
+                    try:
+                        verify_file(Path(candidate.file), data)
+                    except (OSError, ValueError) as error:
+                        raise RuntimeError(
+                            "The registered ICC file is missing, unreadable or has different contents. "
+                            "Check GNOME Color or use a different export description."
+                        ) from error
+                    return candidate
             entry = self.api.lookup(str(path)) or self.identical(data)
             if entry:
                 return entry
-            if str(exc).endswith(".AlreadyExists"):
+            if conflict:
                 raise RuntimeError(
                     "colord reports an existing profile ID, but matching contents could not be verified. Check GNOME Color or try a different export description."
                 ) from exc
@@ -261,7 +275,7 @@ class Manager:
                 self.remember(d)
                 self.current(d)
                 try:
-                    atomic(path, data, exclusive=True)
+                    publish_icc(path, data)
                 except FileExistsError:
                     pass
             verify_file(path, data)
@@ -288,6 +302,24 @@ class Manager:
             verify_file(path, data)
         except Exception as exc:
             raise RuntimeError(f"{exc}{fallback}") from exc
+
+
+def publish_icc(path, data):
+    """Expose exactly one complete, non-replacing directory entry to Mutter."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = path.parent.resolve(strict=True)
+    staging = folder.parent
+    if staging == folder or staging.stat().st_dev != folder.stat().st_dev:
+        raise OSError(
+            "No same-filesystem staging directory outside the monitored ICC folder"
+        )
+    with NamedTemporaryFile(dir=staging, prefix=".icc-editor-") as temp:
+        temp.write(data)
+        temp.flush()
+        os.fsync(temp.fileno())
+        # The caller validated the ICC, including any installation-only edits.
+        verify_file(Path(temp.name), data)
+        os.link(temp.name, folder / path.name)
 
 
 def verify_file(path, data):

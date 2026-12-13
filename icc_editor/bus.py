@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -50,9 +51,10 @@ class Bus:
             )
         )
         if response.message_type == MessageType.ERROR:
-            if method == "FindProfileByFilename" and response.error_name.endswith(
-                "NotFound"
-            ):
+            if method in (
+                "FindProfileByFilename",
+                "FindProfileById",
+            ) and response.error_name.endswith("NotFound"):
                 return []
             raise RuntimeError(f"{method} failed · {response.error_name}")
         return response.body
@@ -114,8 +116,42 @@ class Bus:
             raise RuntimeError("Unexpected colord filename")
         return entry
 
+    @staticmethod
+    def checksum(data):
+        return hashlib.md5(data, usedforsecurity=False).hexdigest()
+
+    def by_content_id(self, data, folder):
+        checksum = self.checksum(data)
+        identifier = "icc-" + checksum
+        paths = self.call(ROOT, COLOR, "FindProfileById", "s", identifier)
+        if not paths:
+            return None
+        values = self.properties(paths[0], "Profile")
+        filename = Path(values.get("Filename", ""))
+        recorded = values.get("Metadata", {}).get("FILE_checksum")
+        if (
+            values.get("ProfileId") != identifier
+            or values.get("Owner") != os.getuid()
+            or recorded not in (None, checksum)
+            or not filename.is_absolute()
+        ):
+            raise RuntimeError(
+                "The existing colord registration could not be verified for this account. "
+                "Check GNOME Color or use a different export description."
+            )
+        if filename.parent == folder and re.fullmatch(
+            r"tmp[a-z0-9_]{8}", filename.name
+        ):
+            try:
+                filename.lstat()
+            except FileNotFoundError as exc:
+                raise RuntimeError(
+                    "colord still references a missing temporary ICC file. No registration was removed. Save your work, sign out of GNOME and sign back in, then check Color and retry Apply. If the conflict persists, export with a different description and import that copy."
+                ) from exc
+        return Entry(paths[0], values.get("Title") or identifier, str(filename))
+
     def register(self, path, data):
-        checksum = hashlib.md5(data, usedforsecurity=False).hexdigest()
+        checksum = self.checksum(data)
         with path.open("rb") as source:
             if source.read(len(data) + 1) != data:
                 raise RuntimeError("Installed ICC file changed")

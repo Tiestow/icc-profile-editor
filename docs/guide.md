@@ -139,3 +139,20 @@ registration under another filename when the installed bytes match exactly.
 Keep that file in place. If colord reports a conflicting ID and the editor
 cannot verify identical contents, check GNOME Color and try a different
 description. Changing the description also changes the generated ICC bytes.
+
+### Missing temporary profile in colord
+
+Older versions briefly exposed a temporary file inside the watched ICC
+directory. GNOME could register its contents under a name such as `tmp87gucvp2`
+before the final filename appeared. The installed file can still be valid.
+
+If Apply reports this condition, save your work, sign out of GNOME, sign
+back in and check Settings → Color for the intended display. Retry Apply if
+needed. If the registration persists, export with a different description to
+a new file outside the watched directory and import that copy in Color.
+The editor leaves existing registrations and files intact.
+
+Apply stages the complete, synchronized ICC outside the monitored folder
+and publishes only the final name. The folder and its resolved parent must
+share a filesystem that supports hard links. If staging is unavailable, use
+Export ICC and manual import.

@@ -21,6 +21,9 @@ right = Device(
 
 
 class Fake:
+    def by_content_id(self, data, folder):
+        return None
+
     def catalog(self):
         return []
 
