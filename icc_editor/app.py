@@ -1,0 +1,350 @@
+import json
+import sys
+from pathlib import Path
+
+from PySide6 import QtWidgets as W
+from PySide6.QtCore import Qt
+
+from .curves import DEFAULTS, RGB, adjust, diagnostics, linear
+from .inspection import report
+from .lcms import srgb
+from .presets import Library, checked, preset, read_json
+from .profile import Profile
+from .theme import theme
+from .widgets import Chart, Control, button, label, row, scroll
+from .writer import export, render
+
+FILTER = "Display profiles (*.icc *.icm *.ICC *.ICM)"
+
+
+class Window(W.QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.resize(1170, 700)
+        self.monitor = ""
+        self.history = []
+        self.future = []
+        self.library = None
+        self.toolbar = self.addToolBar("Profile")
+        self.toolbar.setMovable(False)
+        file = self.menuBar().addMenu("&File")
+        edit = self.menuBar().addMenu("&Edit")
+        presets = self.menuBar().addMenu("&Presets")
+        view = self.menuBar().addMenu("&View")
+
+        def command(menu, text, key, fn, visible=True):
+            action = menu.addAction(text)
+            if key:
+                action.setShortcut(key)
+            action.triggered.connect(lambda: self.attempt(fn))
+            if visible:
+                self.toolbar.addAction(action)
+            return action
+
+        command(file, "New sRGB", "Ctrl+N", lambda: self.load(Profile(srgb())))
+        command(file, "Open…", "Ctrl+O", self.choose)
+        command(file, "Export ICC…", "Ctrl+Shift+S", self.save_file)
+        self.toolbar.addSeparator()
+        self.undo = command(
+            edit, "Undo", "Ctrl+Z", lambda: self.travel(self.history, self.future)
+        )
+        self.redo = command(
+            edit, "Redo", "Ctrl+Shift+Z", lambda: self.travel(self.future, self.history)
+        )
+        command(edit, "Reset all", "Ctrl+R", lambda: self.change(DEFAULTS, False))
+        command(file, "Quit", "Ctrl+Q", self.close, False)
+        self.split = W.QSplitter()
+        self.setCentralWidget(self.split)
+        self.side = W.QWidget()
+        self.side.setObjectName("sidebar")
+        self.side.setMinimumWidth(180)
+        command(
+            view,
+            "Toggle sidebar",
+            "Ctrl+B",
+            lambda: self.side.setVisible(not self.side.isVisible()),
+            False,
+        )
+        self.sidebar = W.QVBoxLayout(self.side)
+        self.sidebar.addWidget(label("Saved presets", True))
+        self.list = W.QListWidget()
+        self.list.setAccessibleName("Saved presets")
+        self.list.itemActivated.connect(lambda: self.attempt(self.load_preset))
+        self.sidebar.addWidget(self.list)
+        self.sidebar.addLayout(
+            row(
+                button("Save…", lambda: self.attempt(self.save_preset)),
+                button("Load", lambda: self.attempt(self.load_preset)),
+            )
+        )
+        for text, fn in [
+            ("Rename…", lambda: self.copy_preset(True)),
+            ("Duplicate…", self.copy_preset),
+            ("Delete…", self.delete_preset),
+            ("Import JSON…", self.import_json),
+            ("Export JSON…", self.export_json),
+        ]:
+            command(presets, text, None, fn, False)
+        self.split.addWidget(self.side)
+        center = W.QWidget()
+        layout = W.QVBoxLayout(center)
+        layout.addWidget(label("Export description", True))
+        self.name = W.QLineEdit()
+        self.name.setAccessibleName("Export description")
+        self.name.setMaxLength(200)
+        layout.addWidget(self.name)
+        self.tabs = W.QTabWidget()
+        layout.addWidget(self.tabs)
+        self.controls = {}
+        self.link = W.QCheckBox("Link RGB channels")
+        for rgb in (False, True):
+            page = W.QVBoxLayout()
+            if rgb:
+                page.addWidget(self.link)
+            for key in DEFAULTS:
+                if ("_" in key) != rgb:
+                    continue
+                control = Control(key)
+                control.edited.connect(lambda x, k=key: self.edit_value(k, x))
+                self.controls[key] = control
+                page.addWidget(control)
+            if not rgb:
+                page.addWidget(
+                    label(
+                        "Digital brightness scales pixel values. Backlight power stays unchanged. Temperature is approximate."
+                    )
+                )
+            page.addStretch()
+            self.tabs.addTab(scroll(page), "RGB" if rgb else "Basic")
+        self.flat = W.QCheckBox("Replace source calibration with linear ramps")
+        self.flat.clicked.connect(lambda on: self.change(self.values, on))
+        layout.addWidget(self.flat)
+        self.settings = W.QVBoxLayout()
+        self.scheme = W.QComboBox()
+        self.scheme.addItems(["System", "Light", "Dark"])
+        self.scheme.setAccessibleName("Theme")
+        self.settings.addLayout(row(label("Theme"), self.scheme))
+        self.scheme.currentTextChanged.connect(lambda m: theme(self, m))
+        W.QApplication.styleHints().colorSchemeChanged.connect(self.follow_system)
+        self.settings.addStretch()
+        self.tabs.addTab(scroll(self.settings), "Settings")
+        self.split.addWidget(center)
+        self.right = W.QTabWidget()
+        self.chart = Chart()
+        curves = W.QVBoxLayout()
+        self.mode = W.QComboBox()
+        self.mode.addItems(["Compare", "Original", "Modified"])
+        self.mode.setAccessibleName("Curve comparison")
+        self.mode.currentIndexChanged.connect(self.show_curves)
+        channels = row(self.mode)
+        for i, c in enumerate(RGB):
+            check = W.QCheckBox(c.capitalize())
+            check.setChecked(True)
+            check.toggled.connect(lambda on, n=i: self.toggle_channel(n, on))
+            channels.addWidget(check)
+        curves.addLayout(channels)
+        curves.addWidget(self.chart, 1)
+        curves.addWidget(
+            label(
+                "Dotted diagonal · neutral     Short marks · original\nMove the pointer or use ← and → to inspect values."
+            )
+        )
+        self.warning = label("")
+        self.warning.setObjectName("warning")
+        curves.addWidget(self.warning)
+        self.summary = label("")
+        curves.addWidget(self.summary)
+        self.right.addTab(scroll(curves), "Calibration curves")
+        self.info = W.QPlainTextEdit()
+        self.info.setReadOnly(True)
+        self.right.addTab(self.info, "Profile information")
+        self.split.addWidget(self.right)
+        self.split.setCollapsible(1, False)
+        self.split.setSizes([248, 490, 420])
+        self.follow_system()
+        self.load(Profile(srgb()))
+        self.attempt(self.refresh_library)
+
+    def follow_system(self):
+        theme(self, self.scheme.currentText())
+
+    def attempt(self, fn):
+        try:
+            return fn()
+        except (ValueError, OSError, RuntimeError) as e:
+            box = W.QMessageBox(self)
+            box.setWindowTitle("Unable to complete action")
+            box.setTextFormat(Qt.PlainText)
+            box.setText(str(e))
+            box.exec()
+
+    def load(self, p):
+        self.profile = p
+        self.name.setText(
+            p.name[:176] + " · Edited" if p.data[8] == 4 else p.name[:176] + " - Edited"
+        )
+        self.setWindowTitle(p.name[:90] + " — ICC Profile Editor")
+        self.info.setPlainText(report(p))
+        self.summary.setText(
+            f"{p.name[:90]}\nICC v{p.data[8]}   ·   RGB display   ·   "
+            + ("Source VCGT" if b"vcgt" in p.tags else "Linear baseline")
+        )
+        self.history.clear()
+        self.future.clear()
+        self.chart.original = p.base
+        self.restore((DEFAULTS, False))
+
+    def choose(self):
+        path = W.QFileDialog.getOpenFileName(self, "Open profile", "", FILTER)[0]
+        if path:
+            self.open_file(path)
+
+    def open_file(self, path):
+        self.load(Profile.open(path))
+
+    def generated(self):
+        return render(self.profile, self.name.text(), self.values, self.reset)
+
+    def write(self, path):
+        export(path, self.generated())
+
+    def save_file(self):
+        path = W.QFileDialog.getSaveFileName(
+            self,
+            "Export to a new file",
+            "edited.icc",
+            FILTER,
+            options=W.QFileDialog.DontConfirmOverwrite,
+        )[0]
+        if path:
+            self.write(path)
+            self.statusBar().showMessage("Exported " + path, 5000)
+
+    def edit_value(self, key, value):
+        keys = [key]
+        if self.link.isChecked() and "_" in key:
+            keys = [c + "_" + key.split("_")[1] for c in RGB]
+        self.change(self.values | dict.fromkeys(keys, value), self.reset)
+
+    def travel(self, source, dest):
+        dest.append((self.values, self.reset))
+        self.restore(source.pop())
+
+    def change(self, values, reset):
+        if (values, reset) == (self.values, self.reset):
+            return
+        self.history.append((self.values, self.reset))
+        self.history = self.history[-500:]
+        self.future.clear()
+        self.restore((values, reset))
+
+    def restore(self, state):
+        self.values, self.reset = state
+        self.flat.setChecked(self.reset)
+        for key, c in self.controls.items():
+            c.set(self.values[key])
+        self.undo.setEnabled(bool(self.history))
+        self.redo.setEnabled(bool(self.future))
+        base = self.profile.base
+        self.chart.modified = adjust(
+            linear(base.shape[1]) if self.reset else base, self.values
+        )
+        self.warning.setText(diagnostics(self.chart.modified))
+        self.chart.update()
+
+    def show_curves(self, mode):
+        self.chart.mode = mode
+        self.chart.update()
+
+    def toggle_channel(self, i, on):
+        self.chart.channels[i] = on
+        self.chart.update()
+
+    def refresh_library(self, select=""):
+        self.library = Library()
+        self.list.clear()
+        for name, p in self.library.items.items():
+            item = W.QListWidgetItem(name)
+            item.setToolTip(p["monitor"] or "All displays")
+            self.list.addItem(item)
+            if name == select:
+                self.list.setCurrentItem(item)
+
+    def selected(self):
+        if not self.list.currentItem():
+            raise ValueError("Select a saved preset first")
+        return self.library.items[self.list.currentItem().text()]
+
+    def store(self, p, previous=None):
+        Library().save(p, previous)
+        self.refresh_library(p["name"])
+
+    def save_preset(self):
+        name, ok = W.QInputDialog.getText(self, "Save preset", "Name")
+        if ok:
+            self.store(preset(name, self.values, self.monitor, self.reset))
+
+    def load_preset(self):
+        p = self.selected()
+        if (
+            p["monitor"]
+            and p["monitor"] != self.monitor
+            and W.QMessageBox.question(
+                self, "Different monitor", "Load settings from another monitor?"
+            )
+            != W.QMessageBox.Yes
+        ):
+            return
+        self.change(p["values"], p["linear"])
+
+    def copy_preset(self, rename=False):
+        p = self.selected()
+        name, ok = W.QInputDialog.getText(
+            self, "Rename" if rename else "Duplicate", "New name"
+        )
+        if ok:
+            self.store(p | {"name": name}, p["name"] if rename else None)
+
+    def delete_preset(self):
+        p = self.selected()
+        if (
+            W.QMessageBox.question(
+                self,
+                "Delete preset",
+                "Delete the selected preset?",
+                W.QMessageBox.Yes | W.QMessageBox.No,
+                W.QMessageBox.No,
+            )
+            == W.QMessageBox.Yes
+        ):
+            Library().delete(p["name"])
+            self.refresh_library()
+
+    def import_json(self):
+        path = W.QFileDialog.getOpenFileName(
+            self, "Import preset", "", "JSON (*.json)"
+        )[0]
+        if path:
+            self.store(checked(read_json(Path(path))))
+
+    def export_json(self):
+        p = self.selected()
+        path = W.QFileDialog.getSaveFileName(
+            self,
+            "Export preset",
+            "preset.json",
+            "JSON (*.json)",
+            options=W.QFileDialog.DontConfirmOverwrite,
+        )[0]
+        if path:
+            with open(path, "x") as f:
+                json.dump(p, f, indent=2)
+
+
+def main():
+    app = W.QApplication(sys.argv)
+    w = Window()
+    w.show()
+    if len(sys.argv) > 1:
+        w.attempt(lambda: w.open_file(sys.argv[1]))
+    return app.exec()
