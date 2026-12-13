@@ -91,7 +91,7 @@ class Manager:
     def install(self, d, data):
         self.current(d)
         p = Profile(data)
-        verify_mapping(d, p.tags.get(b"meta", b""))
+        data = installation_copy(d, p)
         folder = home().parent / "icc"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / ("icc-editor-" + hashlib.sha256(data).hexdigest() + ".icc")
@@ -106,7 +106,13 @@ class Manager:
         for _ in range(25):
             entry = self.api.lookup(str(path))
             if entry:
-                self.assign(d, entry)
+                # GNOME may already have selected a profile via its embedded mapping.
+                current = select(self.api.scan(), d.key)
+                if current.profiles[:1] == (entry,) and d.profiles[:1] != (entry,):
+                    if d.profiles:
+                        atomic(self.record(d), json.dumps(d.profiles[0].path).encode())
+                else:
+                    self.assign(d, entry)
                 return
             time.sleep(0.2)
         raise RuntimeError(
@@ -126,3 +132,32 @@ def verify_mapping(d, tag):
             raise ValueError(
                 "Profile bound to another display. Open the selected display's source first."
             )
+
+
+def installation_copy(d, p):
+    from .writer import rebuild
+
+    tag = p.tags.get(b"meta", b"")
+    try:
+        verify_mapping(d, tag)
+        return p.data
+    except ValueError:
+        entries = list(metadata(tag))
+        if len(entries) != number(tag, 8) or dict(entries).get("EDID_model") != d.model:
+            raise
+    # Keep all offsets into the dictionary payload stable. Only compact the
+    # record directory, dropping bindings from another unit of the same model.
+    stride = number(tag, 12)
+    kept = [
+        tag[16 + i * stride : 16 + (i + 1) * stride]
+        for i, (k, _) in enumerate(entries)
+        if k not in ("MAPPING_device_id", "EDID_md5")
+    ]
+    new = bytearray(tag)
+    new[8:12] = len(kept).to_bytes(4, "big")
+    new[16 : 16 + len(entries) * stride] = b"".join(kept).ljust(
+        len(entries) * stride, b"\0"
+    )
+    data = rebuild(p.data, p.tags | {b"meta": bytes(new)})
+    verify_mapping(d, Profile(data).tags[b"meta"])
+    return data

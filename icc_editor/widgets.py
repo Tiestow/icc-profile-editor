@@ -67,12 +67,12 @@ class Control(W.QWidget):
         bar.setRange(0, round((hi - lo) / step))
         bar.setAccessibleName(name)
         spin.setAccessibleName(name + " value")
-        self.default = default
+        spin.setButtonSymbols(W.QAbstractSpinBox.NoButtons)
         self.lo, self.step = lo, step
         self.set(default)
         bar.valueChanged.connect(lambda n: spin.setValue(lo + n * step))
         spin.valueChanged.connect(
-            lambda x: self.edited.emit(0 if temp and x == lo else x)
+            lambda x: self.edited.emit((0 if x == lo else max(3000, x)) if temp else x)
         )
         reset = button("Reset", lambda: self.edited.emit(default))
         reset.setAccessibleName("Reset " + name)
@@ -135,13 +135,16 @@ class Chart(W.QWidget):
             for j, data in enumerate((self.original, self.modified)):
                 if self.mode and self.mode != j + 1:
                     continue
-                idx = round(self.cursor_index * (data.shape[1] - 1))
+                samples = [
+                    np.interp(self.cursor_index, np.linspace(0, 1, len(c)), c)
+                    for c in data
+                ]
                 p.setPen(fg)
                 p.drawText(
                     0,
                     h + 33 + j * 16,
                     ("Base   ", "Edit     ")[j]
-                    + "   ".join(f"{c} {v:.3f}" for c, v in zip("RGB", data[:, idx])),
+                    + "   ".join(f"{c} {v:.3f}" for c, v in zip("RGB", samples)),
                 )
                 for i, color in enumerate(("#DC5054", "#20A16B", "#4985EA")):
                     if not self.channels[i]:

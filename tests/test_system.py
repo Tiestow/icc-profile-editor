@@ -79,3 +79,32 @@ def test_mapping():
     )
     with pytest.raises(ValueError):
         verify_mapping(left, raw)
+
+
+def test_distributor_mapping():
+    from struct import pack
+
+    from icc_editor.inspection import metadata
+    from icc_editor.lcms import srgb
+    from icc_editor.profile import Profile
+    from icc_editor.system import installation_copy
+    from icc_editor.writer import rebuild
+
+    records = [
+        ("MAPPING_device_id", "elsewhere"),
+        ("EDID_model", left.model),
+        ("EDID_md5", "different"),
+        ("License", "Test"),
+    ]
+    tag = bytearray(b"dict" + bytes(4) + pack(">II", len(records), 16))
+    text = bytearray()
+    for pair in records:
+        for value in pair:
+            encoded = value.encode("utf-16-be")
+            tag.extend(pack(">II", 16 + len(records) * 16 + len(text), len(encoded)))
+            text.extend(encoded)
+    p = Profile(srgb())
+    p = Profile(rebuild(p.data, p.tags | {b"meta": bytes(tag + text)}))
+    installed = Profile(installation_copy(left, p))
+    assert list(metadata(installed.tags[b"meta"])) == records[1::2]
+    assert list(metadata(p.tags[b"meta"])) == records

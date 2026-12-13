@@ -100,3 +100,10 @@ def test_isolated(window):
     p.hue.setValue(120)
     assert p.canvas.image.pixelColor(0, 0).green() == 255
     assert window.generated() == before
+
+
+def test_temperature_gap(window):
+    control = window.controls["temperature"]
+    control.spin.setValue(2951)
+    assert window.values["temperature"] == 3000
+    assert control.spin.value() == 3000
