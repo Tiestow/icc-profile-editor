@@ -73,3 +73,16 @@ def test_migration_preserves_exact_bytes_and_competing_writer(tmp_path, monkeypa
     monkeypatch.setattr(presets.os, "link", race)
     assert not Library().items
     assert old.is_file()
+
+
+def test_atomic_cleanup(tmp_path):
+    from icc_editor.presets import atomic
+
+    path = tmp_path / "target"
+    atomic(path, b"first", exclusive=True)
+    with pytest.raises(FileExistsError):
+        atomic(path, b"other", exclusive=True)
+    assert path.read_bytes() == b"first"
+    atomic(path, b"updated")
+    assert path.read_bytes() == b"updated"
+    assert list(tmp_path.iterdir()) == [path]

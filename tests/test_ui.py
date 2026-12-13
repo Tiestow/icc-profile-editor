@@ -25,6 +25,11 @@ def window(tmp_path, app, monkeypatch):
         return QMessageBox.Cancel
 
     monkeypatch.setattr(QMessageBox, "exec", record_dialog)
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, title, message: unexpected.append(message),
+    )
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))

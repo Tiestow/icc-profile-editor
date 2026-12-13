@@ -26,14 +26,18 @@ def home(kind="data"):
 
 def atomic(path, data, *, exclusive=False):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, delete=not exclusive) as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
+    temp = NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with temp:
+            temp.write(data)
+            temp.flush()
+            os.fsync(temp.fileno())
         if exclusive:
-            os.link(f.name, path)
+            os.link(temp.name, path)
         else:
-            os.replace(f.name, path)
+            os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
 
 
 def json_bytes(path):
