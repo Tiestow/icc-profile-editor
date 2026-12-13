@@ -1,5 +1,6 @@
 import json
 import sys
+from html import escape
 from pathlib import Path
 
 from PySide6 import QtWidgets as W
@@ -145,7 +146,12 @@ class Window(W.QMainWindow):
         self.name.setMaxLength(200)
         layout.addWidget(self.name)
         self.catalog = {}
-        self.name_warning = label("")
+        self.name_warning = label(
+            "A profile with this description already exists. Choose a unique description."
+        )
+        policy = self.name_warning.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.name_warning.setSizePolicy(policy)
         self.name_warning.setObjectName("warning")
         self.name_warning.hide()
         layout.addWidget(self.name_warning)
@@ -322,21 +328,30 @@ class Window(W.QMainWindow):
         return " ".join(text.split()).casefold()
 
     def set_catalog(self, entries):
-        self.catalog = {self.description_key(entry.name): entry for entry in entries}
+        # Registered titles precede embedded description aliases in the catalog.
+        profiles = {}
+        self.catalog = {}
+        for entry in entries:
+            profile = profiles.setdefault(entry.path, entry)
+            self.catalog[self.description_key(entry.name)] = profile
         self.validate_description()
 
     def validate_description(self):
         key = self.description_key(self.name.text())
         conflict = self.catalog.get(key) if key else None
-        message = ""
+        tooltip = ""
         if conflict:
-            identity = Path(conflict.file).name or conflict.name
-            message = f"“{identity[:90]}” already uses this description. Choose a unique description before applying."
-        self.name_warning.setText(message)
-        self.name_warning.setVisible(bool(message))
-        self.name.setAccessibleDescription(message)
-        if self.name.property("duplicate") != bool(message):
-            self.name.setProperty("duplicate", bool(message))
+            filename = Path(conflict.file).name
+            tooltip = "<qt>" + escape(conflict.name)
+            if filename:
+                tooltip += "<br>" + escape(filename)
+            tooltip += "</qt>"
+        self.name.setToolTip(tooltip)
+        self.name_warning.setToolTip(tooltip)
+        self.name_warning.setVisible(bool(conflict))
+        self.name.setAccessibleDescription(self.name_warning.text() if conflict else "")
+        if self.name.property("duplicate") != bool(conflict):
+            self.name.setProperty("duplicate", bool(conflict))
             self.name.style().unpolish(self.name)
             self.name.style().polish(self.name)
             self.name.update()

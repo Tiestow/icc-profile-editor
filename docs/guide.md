@@ -126,7 +126,9 @@ See [format and locations](processing.md).
 
 ## Duplicate export descriptions
 
-An amber message under **Export description** identifies a matching profile.
+An amber border and a short message under **Export description** flag a
+duplicate. Hover over the field or message to see the registered profile
+title and filename when available.
 Matching ignores capitalization, leading and trailing spaces and repeated
 whitespace. The editor checks registered titles and readable ICC descriptions
 across displays, including unassigned profiles. It refreshes the list in the

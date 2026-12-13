@@ -99,6 +99,10 @@ The colord identifier uses `icc-` plus MD5 of the complete file. The embedded
 ICC profile ID is a separate field. Duplicate descriptions alone do not
 explain the observed filename.
 
+The owner confirmed that the latest hardware registration tests passed after
+the publication fix. For UI verification, check that the amber warning stays
+in place and that hovering shows the profile title and filename in both themes.
+
 - [ ] Apply a new mild edit on the approved GNOME setup. Observe creation
   events in the ICC directory and verify only the complete final file appears.
 - [ ] Verify colord lookup by filename and by content ID returns the same

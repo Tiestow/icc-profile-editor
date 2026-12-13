@@ -418,21 +418,40 @@ def test_panes(window, app):
 
 
 @pytest.mark.parametrize("theme,color", [("Light", "#805500"), ("Dark", "#e5b567")])
-def test_description_feedback(window, theme, color):
+def test_description_feedback(window, theme, color, app):
     from icc_editor.system import Entry
 
     window.scheme.setCurrentText(theme)
     window.name.setText("  OFFICE   White ")
-    window.set_catalog([Entry("/other", "Office white", "/elsewhere/reference.icc")])
+    app.processEvents()
+    before = window.tabs.geometry()
+    filename = "icc-editor-" + "a" * 64 + ".icc"
+    path = "/elsewhere/" + filename
+    window.set_catalog(
+        [Entry("/other", "Office display", path), Entry("/other", "Office white", path)]
+    )
+    app.processEvents()
+    assert window.tabs.geometry() == before
     assert window.name_warning.isVisible()
     assert window.name_warning.palette().windowText().color().name() == color
-    assert "reference.icc" in window.name_warning.text()
+    assert (
+        window.name_warning.text()
+        == "A profile with this description already exists. Choose a unique description."
+    )
+    for widget in (window.name, window.name_warning):
+        assert "Office display" in widget.toolTip()
+        assert filename in widget.toolTip()
+        assert "/elsewhere" not in widget.toolTip()
     assert window.name.property("duplicate")
     window.name.setFocus()
     image = window.name.grab().toImage()
     assert image.pixelColor(1, image.height() // 2).name() == color
     assert window.generated()
     window.name.setText("Office white 2")
+    app.processEvents()
+    assert window.tabs.geometry() == before
+    assert not window.name.toolTip() and not window.name_warning.toolTip()
+    assert not window.name.accessibleDescription()
     assert window.name_warning.isHidden() and not window.name.property("duplicate")
     window.name.setText("Office white")
     assert window.name_warning.isVisible()
