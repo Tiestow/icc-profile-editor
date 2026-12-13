@@ -9,5 +9,18 @@ synthetic profiles, isolated directories and fake display writers only.
 - [x] P1 Separate target and source, guard writes and verify preview recovery across errors, cancellation and shutdown.
 - [x] P2 Exercise track, handle, keyboard and settings interactions. Check guidance in both themes.
 - [x] P3 Verify document protection, history grouping, preferences and curve inspection.
-- [ ] P4 Run offscreen pytest, Ruff, distribution build, clean install, entry point and final review. Document residual hardware gates and configure CI.
+- [x] P4 Run offscreen pytest, Ruff, distribution build, clean install, entry point and final review. Document residual hardware gates and configure CI.
 - [ ] Owner hardware checks per docs/verification.md before release.
+
+## Review record
+
+Reviewed the clean dc18d27 tree against the stabilization brief, AGENTS.md,
+DESIGN.md and the engineering Definition of Done. Review regressions cover
+delayed registration on retry, recovery of unsafe data and a competing
+migration writer. The display math and serializer remain unchanged.
+
+Python 3.14.4 passed 101 tests, both Ruff checks, sdist and wheel builds,
+clean wheel installation, pip check, launcher validation, and an offscreen
+entry-point smoke test. The installed wheel reproduced 55,705 at 85% blue.
+Light and dark screenshots were reviewed offscreen. The hardware checklist
+remains open. Hosted CI results belong to the pushed commit.
