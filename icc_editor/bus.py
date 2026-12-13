@@ -3,15 +3,28 @@
 import asyncio
 import hashlib
 import os
+from functools import lru_cache
+from pathlib import Path
 
 from dbus_next import BusType, Message, MessageType
 from dbus_next.aio import MessageBus
 
+from .profile import MAX_BYTES, directory, title
 from .system import Device, Entry
 
 COLOR = "org.freedesktop.ColorManager"
 ROOT = "/org/freedesktop/ColorManager"
 MUTTER = "org.gnome.Mutter.DisplayConfig"
+
+
+@lru_cache(maxsize=512)
+def embedded_description(path, mtime, size):
+    # colord can normalize or override Title. Cache only the decoded name.
+    with path.open("rb") as source:
+        data = source.read(size + 1)
+    if len(data) != size:
+        return ""
+    return title(directory(data).get(b"desc", b""))
 
 
 class Bus:
@@ -62,6 +75,35 @@ class Bus:
     def profile(self, path):
         v = self.properties(path, "Profile")
         return Entry(path, v.get("Title") or v["ProfileId"], v.get("Filename", ""))
+
+    def catalog(self):
+        # Include unassigned profiles and profiles on other displays.
+        paths = self.call(ROOT, COLOR, "GetProfiles")[0]
+        entries = []
+        for path in paths:
+            try:
+                entries.append(self.profile(path))
+            except RuntimeError:
+                # A profile can disappear during enumeration.
+                continue
+        return entries
+
+    def descriptions(self):
+        entries = self.catalog()
+        aliases = []
+        for entry in entries:
+            path = Path(entry.file)
+            try:
+                if not path.is_absolute() or path.is_symlink() or not path.is_file():
+                    continue
+                stat = path.stat()
+                if 132 <= stat.st_size <= MAX_BYTES:
+                    name = embedded_description(path, stat.st_mtime_ns, stat.st_size)
+                    if name and name != entry.name:
+                        aliases.append(Entry(entry.path, name, entry.file))
+            except (OSError, ValueError):
+                continue
+        return entries + aliases
 
     def lookup(self, file):
         paths = self.call(ROOT, COLOR, "FindProfileByFilename", "s", file)

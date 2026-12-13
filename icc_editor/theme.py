@@ -67,4 +67,5 @@ def theme(window, mode):
     QWidget:disabled {{color:{edge}}}
     QWidget:focus {{outline:2px solid {accent};outline-offset:-2px}}
     QLineEdit:focus,QPushButton:focus,QDoubleSpinBox:focus,QComboBox:focus,QToolButton:focus {{border:2px solid {accent}}}
+    QLineEdit[duplicate="true"],QLineEdit[duplicate="true"]:focus {{border:2px solid {warn}}}
     """)

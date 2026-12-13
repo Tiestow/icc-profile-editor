@@ -415,3 +415,46 @@ def test_panes(window, app):
     assert w.pane_sizes == sizes
     assert w.side.isVisible() and w.right.isHidden()
     w.close()
+
+
+@pytest.mark.parametrize("theme,color", [("Light", "#805500"), ("Dark", "#e5b567")])
+def test_description_feedback(window, theme, color):
+    from icc_editor.system import Entry
+
+    window.scheme.setCurrentText(theme)
+    window.name.setText("  OFFICE   White ")
+    window.set_catalog([Entry("/other", "Office white", "/elsewhere/reference.icc")])
+    assert window.name_warning.isVisible()
+    assert window.name_warning.palette().windowText().color().name() == color
+    assert "reference.icc" in window.name_warning.text()
+    assert window.name.property("duplicate")
+    window.name.setFocus()
+    image = window.name.grab().toImage()
+    assert image.pixelColor(1, image.height() // 2).name() == color
+    assert window.generated()
+    window.name.setText("Office white 2")
+    assert window.name_warning.isHidden() and not window.name.property("duplicate")
+    window.name.setText("Office white")
+    assert window.name_warning.isVisible()
+    window.set_catalog([])
+    assert window.name_warning.isHidden() and window.generated()
+
+
+def test_catalog_offline(window, tmp_path):
+    from test_preview import API
+
+    from icc_editor.panel import Panel
+
+    api = API()
+
+    def unavailable():
+        raise RuntimeError("colord unavailable")
+
+    api.descriptions = unavailable
+    panel = Panel(window, api)
+    panel.tasks[-1][1].exception(timeout=2)
+    panel.tick()
+    window.name.setText("Offline")
+    window.write(tmp_path / "offline.icc")
+    assert window.name_warning.isHidden()
+    assert Profile.open(tmp_path / "offline.icc").name == "Offline"

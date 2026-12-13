@@ -4,6 +4,7 @@ import hashlib
 import json
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -189,6 +190,25 @@ class Manager:
     def restore(self, d):
         self.assign(d, self.previous_entry(d))
 
+    def identical(self, data):
+        try:
+            entries = self.api.catalog()
+        except (RuntimeError, OSError):
+            # A failed optional catalogue query must not disable filename lookup.
+            return None
+        for entry in entries:
+            candidate = Path(entry.file)
+            if not candidate.is_absolute():
+                continue
+            try:
+                verify_file(candidate, data)
+            except (OSError, ValueError):
+                continue
+            found = self.api.lookup(entry.file)
+            if found and found.path == entry.path:
+                return found
+        return None
+
     def registered(self, d, path, data):
         deadline = time.monotonic() + REGISTRATION_WAIT
         delay = 0.05
@@ -201,16 +221,23 @@ class Manager:
                 break
             time.sleep(min(delay, remaining))
             delay = min(delay * 2, 0.5)
+        existing = self.identical(data)
+        if existing:
+            return existing
         self.current(d)
         verify_file(path, data)
         try:
             self.api.register(path, data)
-        except Exception:
+        except Exception as exc:
             # Mutter may have registered it between lookup and creation.
-            entry = self.api.lookup(str(path))
-            if not entry:
-                raise
-            return entry
+            entry = self.api.lookup(str(path)) or self.identical(data)
+            if entry:
+                return entry
+            if str(exc).endswith(".AlreadyExists"):
+                raise RuntimeError(
+                    "colord reports an existing profile ID, but matching contents could not be verified. Check GNOME Color or try a different export description."
+                ) from exc
+            raise
         entry = self.api.lookup(str(path))
         if not entry:
             raise RuntimeError("colord could not find the installed file")
@@ -227,7 +254,10 @@ class Manager:
                 / ("icc-editor-" + hashlib.sha256(data).hexdigest() + ".icc")
             )
             self.current(d)
-            if not path.exists():
+            existing = self.identical(data)
+            if existing:
+                path = Path(existing.file)
+            elif not path.exists():
                 self.remember(d)
                 self.current(d)
                 try:
@@ -239,9 +269,9 @@ class Manager:
             raise RuntimeError(
                 f"Installation failed. {exc}\nUse Export ICC to save a new copy, then add it under GNOME Settings → Color for the intended display."
             ) from exc
-        fallback = f"\nInstalled copy: {path}\nCheck the default in GNOME Settings → Color. Select the intended display, add or import this file if missing and enable it, or restore your previous profile."
+        fallback = f"\nProfile file: {path}\nCheck the default in GNOME Settings → Color. Select the intended display, add or import this file if missing and enable it, or restore your previous profile."
         try:
-            entry = self.registered(d, path, data)
+            entry = existing or self.registered(d, path, data)
             verify_file(path, data)
             current = self.target(d)
             if current.default_path == entry.path:

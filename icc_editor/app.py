@@ -144,6 +144,12 @@ class Window(W.QMainWindow):
         self.name.setAccessibleName("Export description")
         self.name.setMaxLength(200)
         layout.addWidget(self.name)
+        self.catalog = {}
+        self.name_warning = label("")
+        self.name_warning.setObjectName("warning")
+        self.name_warning.hide()
+        layout.addWidget(self.name_warning)
+        self.name.textChanged.connect(self.validate_description)
         self.tabs = W.QTabWidget()
         layout.addWidget(self.tabs)
         self.increments = {}
@@ -310,6 +316,30 @@ class Window(W.QMainWindow):
 
     def dirty(self):
         return self.saved is not None and self.saved != self.snapshot()
+
+    @staticmethod
+    def description_key(text):
+        return " ".join(text.split()).casefold()
+
+    def set_catalog(self, entries):
+        self.catalog = {self.description_key(entry.name): entry for entry in entries}
+        self.validate_description()
+
+    def validate_description(self):
+        key = self.description_key(self.name.text())
+        conflict = self.catalog.get(key) if key else None
+        message = ""
+        if conflict:
+            identity = Path(conflict.file).name or conflict.name
+            message = f"“{identity[:90]}” already uses this description. Choose a unique description before applying."
+        self.name_warning.setText(message)
+        self.name_warning.setVisible(bool(message))
+        self.name.setAccessibleDescription(message)
+        if self.name.property("duplicate") != bool(message):
+            self.name.setProperty("duplicate", bool(message))
+            self.name.style().unpolish(self.name)
+            self.name.style().polish(self.name)
+            self.name.update()
 
     def mark_dirty(self):
         self.setWindowModified(self.dirty())

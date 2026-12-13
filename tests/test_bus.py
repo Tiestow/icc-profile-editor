@@ -96,3 +96,32 @@ def test_explicit_registration(monkeypatch, tmp_path):
     bus.register(path, b"test")
     with pytest.raises(RuntimeError):
         bus.register(path, b"changed")
+
+
+def test_global_descriptions(tmp_path, monkeypatch):
+    from icc_editor.lcms import srgb
+    from icc_editor.profile import Profile
+    from icc_editor.writer import render
+
+    file = tmp_path / "other.icc"
+    file.write_bytes(render(Profile(srgb()), "Original description", {}))
+    bus = Bus()
+
+    def call(root, color, method):
+        assert method == "GetProfiles"
+        return [["/other", "/unbound"]]
+
+    monkeypatch.setattr(bus, "call", call)
+    monkeypatch.setattr(
+        bus,
+        "properties",
+        lambda path, kind: {
+            "Title": path[1:],
+            "Filename": str(file) if path == "/other" else "",
+        },
+    )
+    assert {e.name for e in bus.descriptions()} == {
+        "other",
+        "unbound",
+        "Original description",
+    }

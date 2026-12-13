@@ -123,3 +123,19 @@ See [format and locations](processing.md).
 | File already exists | Choose a fresh name. The editor refuses to replace even an earlier export. ICC v2 descriptions use printable ASCII. |
 | Different display binding | Open the source for the selected monitor. Copies for another unit of the same EDID model have stale mapping records removed during installation. |
 | Missing LittleCMS or Qt platform plugin | Check the system runtime, desktop libraries and selected virtual environment. For native Wayland diagnostics try `QT_QPA_PLATFORM=wayland python -m icc_editor`. |
+
+## Duplicate export descriptions
+
+An amber message under **Export description** identifies a matching profile.
+Matching ignores capitalization, leading and trailing spaces and repeated
+whitespace. The editor checks registered titles and readable ICC descriptions
+across displays, including unassigned profiles. It refreshes the list in the
+background outside live preview. Without colord, offline editing and export
+remain available and the editor cannot check registered names.
+
+Choose a distinct name to make profiles easier to identify. A matching name
+alone does not block Apply or Export ICC. Apply can reuse an existing
+registration under another filename when the installed bytes match exactly.
+Keep that file in place. If colord reports a conflicting ID and the editor
+cannot verify identical contents, check GNOME Color and try a different
+description. Changing the description also changes the generated ICC bytes.

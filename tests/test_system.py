@@ -21,6 +21,9 @@ right = Device(
 
 
 class Fake:
+    def catalog(self):
+        return []
+
     def __init__(self):
         self.devices = [left, right]
         self.calls = []
@@ -280,3 +283,64 @@ def test_verify_activation(mode, tmp_path, monkeypatch):
         expected.append((device.path, "AddProfile", "hard", b.path))
     assert calls == expected
     assert api.devices[0].profiles == (b, a, c) and api.devices[1] == right
+
+
+def test_reuse_other_filename(tmp_path, monkeypatch):
+    from icc_editor.lcms import srgb
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    api = Fake()
+    data = srgb()
+    path = tmp_path / "original.icc"
+    path.write_bytes(data)
+    other = Entry(b.path, "Original", str(path))
+    api.catalog = lambda: [other]
+    api.lookup = lambda file: other if file == str(path) else None
+    api.register = lambda *_: pytest.fail("duplicate registration")
+    Manager(api, tmp_path).install(left, data)
+    assert api.devices[0].default_path == b.path
+    assert not (tmp_path / "icc").exists()
+
+
+def test_conflicting_registration(tmp_path, monkeypatch):
+    from icc_editor.lcms import srgb
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr("icc_editor.system.REGISTRATION_WAIT", 0)
+    api = Fake()
+    data = srgb()
+    path = tmp_path / "other.icc"
+    path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    api.catalog = lambda: [Entry("/other", "sRGB built-in", str(path))]
+    api.lookup = lambda file: None
+
+    def conflict(*args):
+        raise RuntimeError(
+            "CreateProfileWithFd failed · org.freedesktop.ColorManager.AlreadyExists"
+        )
+
+    api.register = conflict
+    with pytest.raises(RuntimeError, match="different export description"):
+        Manager(api, tmp_path).install(left, data)
+    assert not api.calls
+
+
+def test_registration_race_other_filename(tmp_path, monkeypatch):
+    from icc_editor.lcms import srgb
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr("icc_editor.system.REGISTRATION_WAIT", 0)
+    api = Fake()
+    data = srgb()
+    path = tmp_path / "race.icc"
+    other = Entry(b.path, "Race", str(path))
+    api.lookup = lambda file: other if file == str(path) else None
+
+    def conflict(*args):
+        path.write_bytes(data)
+        api.catalog = lambda: [other]
+        raise RuntimeError("org.freedesktop.ColorManager.AlreadyExists")
+
+    api.register = conflict
+    Manager(api, tmp_path).install(left, data)
+    assert api.devices[0].default_path == b.path

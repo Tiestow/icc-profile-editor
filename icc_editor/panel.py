@@ -345,6 +345,9 @@ class Panel:
             try:
                 result = future.result()
             except Exception as e:
+                if kind == "catalog":
+                    self.w.set_catalog([])
+                    continue
                 if self.live.isChecked():
                     self.stop()
                 if kind == "apply":
@@ -362,6 +365,8 @@ class Panel:
             else:
                 if kind == "scan":
                     self.display(result)
+                if kind == "catalog":
+                    self.w.set_catalog(result)
                 if kind in ("apply", "rollback", "recovery"):
                     self.w.statusBar().showMessage(
                         "Display updated" if kind == "apply" else "Preview ended", 4000
@@ -393,6 +398,8 @@ class Panel:
             self.submit("scan", self.api.scan)
             if self.live.isChecked():
                 self.submit("check", self.preview.check)
+            elif hasattr(self.api, "descriptions"):
+                self.submit("catalog", self.api.descriptions)
 
     def shutdown(self):
         if self.closed:
@@ -405,7 +412,7 @@ class Panel:
             self.pool.submit(self.api.close)
         self.pool.shutdown()
         for kind, future in [*self.tasks, ("rollback", pending)]:
-            if kind != "scan" and (error := future.exception()):
+            if kind not in ("scan", "catalog") and (error := future.exception()):
                 self.w.attempt(lambda: future_error(error, kind))
 
 

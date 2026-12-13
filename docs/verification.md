@@ -82,3 +82,11 @@ in-place hard upgrade followed by verification.
 - [ ] Verify Restore previous, including after login. If activation fails,
   record the relation and whether the wildcard result changed before manual
   activation. Keep machine-specific identifiers private.
+
+## Duplicate description check
+
+The owner confirmed automatic installation, registration and activation after
+changing the description. This does not isolate a name collision from a content
+or registration ID collision. Verify the amber warning against a second display,
+then repeat Apply with identical bytes under a different filename and confirm
+the existing registration is reused.
