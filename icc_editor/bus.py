@@ -120,3 +120,30 @@ class Bus:
         for bus in self.connections.values():
             bus.disconnect()
         self.runner.close()
+
+    def gamma(self, d):
+        serial, _, outputs, *_ = self.mutter("GetResources")
+        matches = [
+            o
+            for o in outputs
+            if o[4] == d.connector
+            and o[2] >= 0
+            and o[-1].get("product")
+            and o[-1]["product"].value == d.model
+            and o[-1].get("serial")
+            and o[-1]["serial"].value == d.serial
+        ]
+        if len(matches) != 1 or sum(o[2] == matches[0][2] for o in outputs) != 1:
+            raise RuntimeError("No unique active gamma controller")
+        target = (serial, matches[0][2])
+        ramps = self.mutter("GetCrtcGamma", "uu", *target)
+        if (
+            len(ramps) != 3
+            or len(ramps[0]) < 2
+            or any(len(r) != len(ramps[0]) for r in ramps)
+        ):
+            raise RuntimeError("This output has no readable RGB ramps")
+        return target, ramps
+
+    def set_gamma(self, target, ramps):
+        self.mutter("SetCrtcGamma", "uuaqaqaq", *target, *ramps)

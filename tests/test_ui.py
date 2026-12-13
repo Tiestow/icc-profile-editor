@@ -42,3 +42,38 @@ def test_edit(window, tmp_path):
     w.controls["green_gamma"].spin.setValue(1.2)
     assert w.values["red_gamma"] == 1.2
     assert Profile.open(p).base[0, -1] == 1
+
+
+def test_displays(window, app, monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    from PySide6.QtTest import QTest
+    from test_preview import API, d, original
+
+    from icc_editor.panel import Panel
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    api = API()
+    other = replace(d, id="second", connector="DP-3")
+    api.devices = [d, other]
+    panel = Panel(window, api)
+
+    def wait(condition):
+        for i in range(150):
+            if condition():
+                return
+            QTest.qWait(15)
+        assert condition()
+
+    wait(lambda: panel.monitors.count() == 3)
+    panel.monitors.setCurrentIndex(2)
+    assert window.monitor == other.key
+    panel.monitors.setCurrentIndex(1)
+    window.controls["blue_gain"].spin.setValue(85)
+    panel.live.click()
+    wait(lambda: api.ramps != original)
+    assert api.ramps[2][-1] == 55705
+    panel.deadline = 1
+    wait(lambda: api.ramps == original)
+    assert not panel.live.isChecked()
+    panel.shutdown()

@@ -22,6 +22,7 @@ class Window(W.QMainWindow):
         super().__init__()
         self.resize(1170, 700)
         self.monitor = ""
+        self.panel = None
         self.history = []
         self.future = []
         self.library = None
@@ -126,6 +127,10 @@ class Window(W.QMainWindow):
         self.settings.addLayout(row(label("Theme"), self.scheme))
         self.scheme.currentTextChanged.connect(lambda m: theme(self, m))
         W.QApplication.styleHints().colorSchemeChanged.connect(self.follow_system)
+        self.device_info = W.QPlainTextEdit()
+        self.device_info.setReadOnly(True)
+        self.settings.addWidget(label("Monitor information", True))
+        self.settings.addWidget(self.device_info)
         self.settings.addStretch()
         self.tabs.addTab(scroll(self.settings), "Settings")
         self.split.addWidget(center)
@@ -178,7 +183,14 @@ class Window(W.QMainWindow):
             box.setText(str(e))
             box.exec()
 
+    def closeEvent(self, event):
+        if self.panel:
+            self.panel.shutdown()
+        super().closeEvent(event)
+
     def load(self, p):
+        if self.panel and self.panel.live.isChecked():
+            self.panel.stop()
         self.profile = p
         self.name.setText(
             p.name[:176] + " · Edited" if p.data[8] == 4 else p.name[:176] + " - Edited"
@@ -250,6 +262,8 @@ class Window(W.QMainWindow):
             linear(base.shape[1]) if self.reset else base, self.values
         )
         self.warning.setText(diagnostics(self.chart.modified))
+        if self.panel:
+            self.panel.changed()
         self.chart.update()
 
     def show_curves(self, mode):
@@ -344,6 +358,11 @@ class Window(W.QMainWindow):
 def main():
     app = W.QApplication(sys.argv)
     w = Window()
+    from .bus import Bus
+    from .panel import Panel
+
+    panel = Panel(w, Bus())
+    app.aboutToQuit.connect(panel.shutdown)
     w.show()
     if len(sys.argv) > 1:
         w.attempt(lambda: w.open_file(sys.argv[1]))
