@@ -95,6 +95,7 @@ class Chart(W.QWidget):
         self.setMouseTracking(True)
         self.channels = [True] * 3
         self.mode = 0
+        self.reference = False
         self.cursor_index = 0.5
         self.setFocusPolicy(Qt.StrongFocus)
 
@@ -143,7 +144,7 @@ class Chart(W.QWidget):
                 p.drawText(
                     0,
                     h + 33 + j * 16,
-                    ("Base   ", "Edit     ")[j]
+                    ("Ref     " if self.reference else "Base   ", "Edit     ")[j]
                     + "   ".join(f"{c} {v:.3f}" for c, v in zip("RGB", samples)),
                 )
                 for i, color in enumerate(("#DC5054", "#20A16B", "#4985EA")):

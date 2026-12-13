@@ -50,6 +50,7 @@ class Window(W.QMainWindow):
 
         command(file, "New sRGB", "Ctrl+N", lambda: self.load(Profile(srgb())))
         command(file, "Open…", "Ctrl+O", self.choose)
+        command(file, "Compare file…", "Ctrl+Shift+O", self.choose_reference)
         command(file, "Export ICC…", "Ctrl+Shift+S", self.save_file)
         self.toolbar.addSeparator()
         self.undo = command(
@@ -182,10 +183,13 @@ class Window(W.QMainWindow):
             check.toggled.connect(lambda on, n=i: self.toggle_channel(n, on))
             channels.addWidget(check)
         curves.addLayout(channels)
+        self.reference = label("")
+        self.clear_reference = button("Use source", lambda: self.compare(None))
+        curves.addLayout(row(self.reference, self.clear_reference))
         curves.addWidget(self.chart, 1)
         curves.addWidget(
             label(
-                "Dotted diagonal · neutral     Short marks · original\nMove the pointer or use ← and → to inspect values."
+                "Dotted diagonal · neutral     Short marks · baseline\nMove the pointer or use ← and → to inspect values."
             )
         )
         self.warning = label("")
@@ -240,8 +244,28 @@ class Window(W.QMainWindow):
         )
         self.history.clear()
         self.future.clear()
-        self.chart.original = p.base
+        self.compare(None)
         self.restore((DEFAULTS, False))
+
+    def choose_reference(self):
+        path = W.QFileDialog.getOpenFileName(
+            self, "Compare calibration curves", "", FILTER
+        )[0]
+        if path:
+            self.compare(Profile.open(path))
+
+    def compare(self, p):
+        self.chart.original = (p or self.profile).base
+        self.mode.setItemText(1, "Reference" if p else "Original")
+        self.chart.reference = bool(p)
+        self.reference.setText("Reference   " + p.name[:70] if p else "")
+        self.reference.setVisible(bool(p))
+        self.clear_reference.setVisible(bool(p))
+        if p:
+            self.mode.setCurrentIndex(0)
+            self.right.show()
+            self.right.setCurrentIndex(0)
+        self.chart.update()
 
     def choose(self):
         path = W.QFileDialog.getOpenFileName(self, "Open profile", "", FILTER)[0]
@@ -393,8 +417,8 @@ class Window(W.QMainWindow):
 
 
 def main():
+    W.QApplication.setDesktopFileName("icc-profile-editor")
     app = W.QApplication(sys.argv)
-    app.setDesktopFileName("icc-profile-editor")
     app.setApplicationName("ICC Profile Editor")
     w = Window()
     from .bus import Bus

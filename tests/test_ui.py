@@ -123,3 +123,16 @@ def test_accessibility(window, app):
     for c in window.controls.values():
         assert QAccessible.queryAccessibleInterface(c.spin).text(QAccessible.Name)
         assert QAccessible.queryAccessibleInterface(c.slider).text(QAccessible.Name)
+
+
+def test_compare_reference(window, tmp_path):
+    p = tmp_path / "reference.icm"
+    window.edit_value("red_gain", 75)
+    window.write(p)
+    window.undo.trigger()
+    before = window.generated()
+    window.compare(Profile.open(p))
+    assert window.chart.original[0, -1] == pytest.approx(0.75, abs=0.00001)
+    assert window.generated() == before
+    window.compare(None)
+    assert window.chart.original[0, -1] == 1
