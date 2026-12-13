@@ -3,7 +3,7 @@
 Each phase builds on the preceding checkpoint.
 
 - [x] P0 Curves and diagnostics pass numeric tests including blue at 85%.
-- [ ] P0 Parse and rebuild ICC v2/v4, verify tag preservation and LittleCMS acceptance on real and synthetic data.
+- [x] P0 Parse and rebuild ICC v2/v4, verify tag preservation and LittleCMS acceptance on real and synthetic data.
 - [ ] P1 Versioned presets round-trip and reject invalid settings.
 - [ ] P1 Qt workbench edits, inspects, plots and exports profiles offscreen.
 - [ ] P2 Discover both displays read-only and test assignment with fakes.
