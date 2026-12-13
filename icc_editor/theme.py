@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
@@ -36,10 +38,11 @@ def theme(window, mode):
             "#805500",
         )
     )
+    check = Path(__file__).with_name("check.svg").as_posix()
     window.setStyleSheet(f"""
     QWidget {{color:{text}; background:{panel};selection-background-color:{selected};selection-color:{text}}}
     QMainWindow,QMenuBar,QMenuBar::item,QStatusBar,QToolBar,QTabBar {{background:{bg}}}
-    #sidebar,#sidebar QLabel,#sidebar QListWidget {{background:{side}}}
+    #sidebar,#sidebar QLabel,#sidebar QCheckBox,#sidebar QListWidget {{background:{side}}}
     #heading {{font-weight:600; padding:4px 0}}
     #warning {{color:{warn}}}
     QPushButton,QLineEdit,QDoubleSpinBox,QComboBox {{border:1px solid {edge};border-radius:4px;padding:2px 6px;min-height:24px}}
@@ -54,7 +57,13 @@ def theme(window, mode):
     QSlider::groove:horizontal {{height:4px;background:{edge}}}
     QSlider::sub-page:horizontal {{background:{accent}}}
     QSlider::handle:horizontal {{width:14px;margin:-5px 0;background:{accent};border-radius:6px}}
-    #primary {{background:{solid};color:white}}
+    QCheckBox {{min-height:24px}}
+    QCheckBox::indicator:unchecked {{width:13px;height:13px;border:1px solid {edge};border-radius:2px}}
+    QCheckBox::indicator:checked {{width:15px;height:15px;background:{solid};image:url("{check}");border-radius:2px}}
+    QAbstractSpinBox {{min-height:26px}}
+    #primary:enabled {{background:{solid};color:white}}
+    #primary:hover {{background:#394DA2;color:white}}
+    QStatusBar {{padding:0 6px}}
     QWidget:disabled {{color:{edge}}}
     QWidget:focus {{outline:2px solid {accent};outline-offset:-2px}}
     QLineEdit:focus,QPushButton:focus,QDoubleSpinBox:focus,QComboBox:focus,QToolButton:focus {{border:2px solid {accent}}}

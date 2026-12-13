@@ -87,6 +87,15 @@ class Panel:
         d = self.device = self.monitors.currentData()
         self.w.monitor = d.key if d else ""
         self.entries.clear()
+        self.w.statusBar().showMessage(
+            "Target   "
+            + d.model
+            + " · "
+            + d.connector
+            + "    |    Open an associated profile or edit the current document"
+            if d
+            else "Offline editing"
+        )
         if d:
             for p in d.profiles:
                 self.entries.addItem(p.name, p)
@@ -110,6 +119,10 @@ class Panel:
         old = self.device
         if self.live.isChecked() and old not in devices:
             self.stop()
+        if devices and devices == [
+            self.monitors.itemData(i) for i in range(1, self.monitors.count())
+        ]:
+            return
         with QSignalBlocker(self.monitors):
             self.monitors.clear()
             self.monitors.addItem("Offline editing", None)

@@ -3,7 +3,8 @@ import sys
 from pathlib import Path
 
 from PySide6 import QtWidgets as W
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon
 
 from .curves import DEFAULTS, RGB, adjust, diagnostics, linear
 from .inspection import report
@@ -20,7 +21,12 @@ FILTER = "Display profiles (*.icc *.icm *.ICC *.ICM)"
 class Window(W.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.resize(1170, 700)
+        self.resize(1200, 690)
+        self.setWindowIcon(
+            QIcon(str(Path(__file__).with_name("icc-profile-editor.svg")))
+        )
+        self.statusBar().showMessage("Offline editing")
+        self.statusBar().setMinimumHeight(24)
         self.monitor = ""
         self.panel = None
         self.history = []
@@ -87,6 +93,31 @@ class Window(W.QMainWindow):
         ]:
             command(presets, text, None, fn, False)
         self.split.addWidget(self.side)
+        activity = W.QToolBar("Panels", self)
+        activity.setMovable(False)
+        activity.setIconSize(QSize(18, 18))
+        activity.setFixedWidth(44)
+        self.addToolBar(Qt.LeftToolBarArea, activity)
+        for text, icon, fn in [
+            (
+                "Toggle monitors and presets",
+                W.QStyle.SP_ComputerIcon,
+                lambda: self.side.setVisible(not self.side.isVisible()),
+            ),
+            (
+                "Toggle inspector",
+                W.QStyle.SP_FileDialogDetailedView,
+                lambda: self.right.setVisible(not self.right.isVisible()),
+            ),
+            (
+                "Settings",
+                W.QStyle.SP_FileDialogContentsView,
+                lambda: self.tabs.setCurrentIndex(self.tabs.count() - 1),
+            ),
+        ]:
+            action = activity.addAction(self.style().standardIcon(icon), text)
+            action.setToolTip(text)
+            action.triggered.connect(fn)
         center = W.QWidget()
         layout = W.QVBoxLayout(center)
         layout.addWidget(label("Export description", True))
@@ -165,6 +196,7 @@ class Window(W.QMainWindow):
         self.right.addTab(scroll(curves), "Calibration curves")
         self.info = W.QPlainTextEdit()
         self.info.setReadOnly(True)
+        self.info.setAccessibleName("Profile details")
         self.right.addTab(self.info, "Profile information")
         self.split.addWidget(self.right)
         self.split.setCollapsible(1, False)
@@ -362,6 +394,8 @@ class Window(W.QMainWindow):
 
 def main():
     app = W.QApplication(sys.argv)
+    app.setDesktopFileName("icc-profile-editor")
+    app.setApplicationName("ICC Profile Editor")
     w = Window()
     from .bus import Bus
     from .panel import Panel

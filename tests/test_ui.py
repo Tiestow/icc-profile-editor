@@ -107,3 +107,19 @@ def test_temperature_gap(window):
     control.spin.setValue(2951)
     assert window.values["temperature"] == 3000
     assert control.spin.value() == 3000
+
+
+def test_accessibility(window, app):
+    from PySide6.QtGui import QAccessible
+
+    for theme in ("Light", "Dark"):
+        window.scheme.setCurrentText(theme)
+        for width, height in [(1280, 720), (1366, 768), (1920, 1080), (880, 640)]:
+            window.resize(width, height)
+            app.processEvents()
+            assert window.width() <= width and window.height() <= height
+    assert window.statusBar().currentMessage()
+    assert window.tabs.count() == 5
+    for c in window.controls.values():
+        assert QAccessible.queryAccessibleInterface(c.spin).text(QAccessible.Name)
+        assert QAccessible.queryAccessibleInterface(c.slider).text(QAccessible.Name)
