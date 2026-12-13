@@ -108,3 +108,62 @@ def test_distributor_mapping():
     installed = Profile(installation_copy(left, p))
     assert list(metadata(installed.tags[b"meta"])) == records[1::2]
     assert list(metadata(p.tags[b"meta"])) == records
+
+
+def test_registration_retry_and_conflict(tmp_path, monkeypatch):
+    from icc_editor.lcms import srgb
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    api = Fake()
+    m = Manager(api, tmp_path)
+    api.lookup = lambda file: None
+    attempts = []
+
+    def register(path, data):
+        attempts.append(path)
+        raise RuntimeError("denied")
+
+    api.register = register
+    monkeypatch.setattr("icc_editor.system.REGISTRATION_WAIT", 0)
+    data = srgb()
+    with pytest.raises(RuntimeError, match="Registration.*denied") as error:
+        m.install(left, data)
+    (path,) = attempts
+    assert path.parent == tmp_path / ".local/share/icc"
+    assert str(path) in str(error.value)
+    assert not api.calls
+
+    def retry(path, data):
+        api.lookup = lambda file: b
+
+    api.register = retry
+    m.install(left, data)
+    assert len(list(path.parent.glob("*.icc"))) == 1
+    m.restore(api.devices[0])
+    assert api.devices[0] == left
+    path.write_bytes(b"other")
+    with pytest.raises(RuntimeError, match="Installation"):
+        m.install(left, data)
+    assert path.read_bytes() == b"other"
+
+
+@pytest.mark.parametrize("stage", ["Activation", "Association", "Registration"])
+def test_partial_install(tmp_path, monkeypatch, stage):
+    from dataclasses import replace
+
+    from icc_editor.lcms import srgb
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    api = Fake()
+
+    def lookup(file):
+        if stage == "Registration":
+            api.devices[0] = replace(left, profiles=(Entry("/c", "C", ""), a))
+        return Entry("/c", "C", "") if stage == "Association" else b
+
+    api.lookup = lookup
+    api.device_call = lambda *args: None
+    with pytest.raises(RuntimeError, match=stage) as error:
+        Manager(api, tmp_path).install(left, srgb())
+    assert "GNOME" in str(error.value)

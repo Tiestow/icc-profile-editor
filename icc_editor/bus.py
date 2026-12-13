@@ -1,6 +1,7 @@
 """Typed D-Bus operations. Each instance belongs to a single worker thread."""
 
 import asyncio
+import hashlib
 import os
 
 from dbus_next import BusType, Message, MessageType
@@ -18,10 +19,12 @@ class Bus:
         self.runner = asyncio.Runner()
         self.connections = {}
 
-    async def request(self, dest, path, iface, method, sig, body):
+    async def request(self, dest, path, iface, method, sig, body, fds=()):
         kind = BusType.SESSION if dest == MUTTER else BusType.SYSTEM
         if kind not in self.connections or not self.connections[kind].connected:
-            self.connections[kind] = await MessageBus(bus_type=kind).connect()
+            self.connections[kind] = await MessageBus(
+                bus_type=kind, negotiate_unix_fd=kind == BusType.SYSTEM
+            ).connect()
         response = await self.connections[kind].call(
             Message(
                 destination=dest,
@@ -30,6 +33,7 @@ class Bus:
                 member=method,
                 signature=sig,
                 body=list(body),
+                unix_fds=list(fds),
             )
         )
         if response.message_type == MessageType.ERROR:
@@ -37,15 +41,13 @@ class Bus:
                 "NotFound"
             ):
                 return []
-            raise RuntimeError(
-                f"{method} failed · {response.error_name} {response.body[0] if response.body else ''}"
-            )
+            raise RuntimeError(f"{method} failed · {response.error_name}")
         return response.body
 
-    def call(self, path, iface, method, sig="", *body):
+    def call(self, path, iface, method, sig="", *body, fds=()):
         dest = MUTTER if iface == MUTTER else COLOR
         return self.runner.run(
-            asyncio.wait_for(self.request(dest, path, iface, method, sig, body), 3)
+            asyncio.wait_for(self.request(dest, path, iface, method, sig, body, fds), 3)
         )
 
     def mutter(self, method, sig="", *body):
@@ -69,6 +71,24 @@ class Bus:
         if entry.file != file:
             raise RuntimeError("Unexpected colord filename")
         return entry
+
+    def register(self, path, data):
+        checksum = hashlib.md5(data, usedforsecurity=False).hexdigest()
+        with path.open("rb") as source:
+            if source.read(len(data) + 1) != data:
+                raise RuntimeError("Installed ICC file changed")
+            source.seek(0)
+            self.call(
+                ROOT,
+                COLOR,
+                "CreateProfileWithFd",
+                "ssha{ss}",
+                "icc-" + checksum,
+                "normal",
+                0,
+                {"Filename": str(path), "FILE_checksum": checksum},
+                fds=[source.fileno()],
+            )
 
     def scan(self):
         logical = self.mutter("GetCurrentState")[2]

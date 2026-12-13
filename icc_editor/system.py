@@ -2,13 +2,11 @@
 
 import hashlib
 import json
-import os
-import tempfile
 import time
 from dataclasses import dataclass
 
 from .inspection import metadata
-from .presets import atomic, home, read_json
+from .presets import atomic, home, read_json, xdg
 from .profile import Profile, number
 
 
@@ -47,6 +45,9 @@ def select(devices, key):
     return matches[0]
 
 
+REGISTRATION_WAIT = 3.0
+
+
 class Manager:
     def __init__(self, api, state=None):
         self.api = api
@@ -55,69 +56,149 @@ class Manager:
     def record(self, d):
         return self.state / (hashlib.sha256(d.key.encode()).hexdigest() + ".json")
 
-    def current(self, d):
+    def target(self, d):
         found = select(self.api.scan(), d.key)
-        if found.path != d.path or found.profiles[:1] != d.profiles[:1]:
+        if found.path != d.path or found.model != d.model or found.vendor != d.vendor:
+            raise RuntimeError("Display changed. Refresh and retry.")
+        return found
+
+    def current(self, d):
+        found = self.target(d)
+        if found.profiles[:1] != d.profiles[:1]:
             raise RuntimeError("The default profile changed. Refresh and retry.")
         return found
 
+    def previous(self, d):
+        record = self.record(d)
+        if not record.exists():
+            return None
+        saved = read_json(record)
+        if isinstance(saved, dict):
+            # A failed attempt may have left the original default in place.
+            if d.profiles and saved.get("previous") == d.profiles[0].path:
+                return saved.get("fallback")
+            return saved.get("previous")
+        return saved
+
+    def remember(self, d):
+        if d.profiles:
+            saved = {"previous": d.profiles[0].path, "fallback": self.previous(d)}
+            atomic(self.record(d), json.dumps(saved).encode())
+
     def assign(self, d, entry):
         current = self.current(d)
-        if current.profiles and current.profiles[0] == entry:
+        if current.profiles[:1] == (entry,):
             return
-        if current.profiles:
-            atomic(self.record(d), json.dumps(current.profiles[0].path).encode())
+        self.remember(d)
+        self.activate(d, entry)
+
+    def activate(self, d, entry):
+        current = self.current(d)
         if entry not in current.profiles:
-            self.api.device_call(current, "AddProfile", "hard", entry.path)
-            updated = select(self.api.scan(), d.key)
-            if updated.path != d.path or entry not in updated.profiles:
-                raise RuntimeError("Profile association failed")
-            if updated.profiles[0] == entry:
-                return
-            current = self.current(d)
-        self.api.device_call(current, "MakeProfileDefault", entry.path)
-        if select(self.api.scan(), d.key).profiles[:1] != (entry,):
-            raise RuntimeError("colord did not confirm the requested default")
+            try:
+                self.api.device_call(current, "AddProfile", "hard", entry.path)
+                updated = self.target(d)
+                if entry not in updated.profiles:
+                    raise RuntimeError("colord did not confirm the association")
+                if updated.profiles[0] == entry:
+                    return
+                current = self.current(d)
+                if entry not in current.profiles:
+                    raise RuntimeError("Association disappeared")
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Association failed. {exc or 'Check colord.'}"
+                ) from exc
+        try:
+            self.api.device_call(current, "MakeProfileDefault", entry.path)
+            if self.target(d).profiles[:1] != (entry,):
+                raise RuntimeError("colord did not confirm the requested default")
+        except Exception as exc:
+            raise RuntimeError(f"Activation failed. {exc}") from exc
 
     def restore(self, d):
-        if self.record(d).exists():
-            path = read_json(self.record(d))
-            for entry in d.profiles:
-                if entry.path == path:
-                    self.assign(d, entry)
-                    return
+        path = self.previous(d)
+        for entry in d.profiles:
+            if entry.path == path:
+                self.assign(d, entry)
+                return
         raise RuntimeError("No previous profile is available for this display")
 
-    def install(self, d, data):
-        self.current(d)
-        p = Profile(data)
-        data = installation_copy(d, p)
-        folder = home().parent / "icc"
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / ("icc-editor-" + hashlib.sha256(data).hexdigest() + ".icc")
-        if not path.exists():
-            with tempfile.NamedTemporaryFile(dir=folder, prefix=".editor-") as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-                os.link(f.name, path)
-        if path.is_symlink() or path.read_bytes() != data:
-            raise ValueError("Installed file conflict")
-        for _ in range(25):
+    def registered(self, d, path, data):
+        deadline = time.monotonic() + REGISTRATION_WAIT
+        delay = 0.05
+        while True:
             entry = self.api.lookup(str(path))
             if entry:
-                # GNOME may already have selected a profile via its embedded mapping.
-                current = select(self.api.scan(), d.key)
-                if current.profiles[:1] == (entry,) and d.profiles[:1] != (entry,):
-                    if d.profiles:
-                        atomic(self.record(d), json.dumps(d.profiles[0].path).encode())
-                else:
-                    self.assign(d, entry)
+                return entry
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, 0.5)
+        self.current(d)
+        verify_file(path, data)
+        try:
+            self.api.register(path, data)
+        except Exception:
+            # Mutter may have registered it between lookup and creation.
+            entry = self.api.lookup(str(path))
+            if not entry:
+                raise
+            return entry
+        entry = self.api.lookup(str(path))
+        if not entry:
+            raise RuntimeError("colord could not find the installed file")
+        return entry
+
+    def install(self, d, data):
+        try:
+            data = installation_copy(d, Profile(data))
+            path = (
+                xdg()
+                / "icc"
+                / ("icc-editor-" + hashlib.sha256(data).hexdigest() + ".icc")
+            )
+            self.current(d)
+            if not path.exists():
+                self.remember(d)
+                self.current(d)
+                try:
+                    atomic(path, data, exclusive=True)
+                except FileExistsError:
+                    pass
+            verify_file(path, data)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Installation failed. {exc}\nUse Export ICC to save a new copy, then add it under GNOME Settings → Color for the intended display."
+            ) from exc
+        fallback = f"\nInstalled copy: {path}\nCheck the default in GNOME Settings → Color. Select the intended display, add or import this file if missing and enable it, or restore your previous profile."
+        try:
+            entry = self.registered(d, path, data)
+            verify_file(path, data)
+            current = self.target(d)
+            if current.profiles[:1] == (entry,):
                 return
-            time.sleep(0.2)
-        raise RuntimeError(
-            f"GNOME has not registered {path}. Check Color settings or sign in again."
-        )
+            self.current(d)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Registration or target verification failed. {exc}{fallback}"
+            ) from exc
+        try:
+            self.assign(d, entry)
+            verify_file(path, data)
+        except Exception as exc:
+            raise RuntimeError(f"{exc}{fallback}") from exc
+
+
+def verify_file(path, data):
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or path.stat().st_size != len(data)
+        or path.read_bytes() != data
+    ):
+        raise ValueError("Installed file conflict. No existing file was replaced.")
 
 
 def verify_mapping(d, tag):

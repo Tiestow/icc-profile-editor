@@ -51,3 +51,27 @@ def test_configuration_changed(monkeypatch):
     assert bus.scan()[0].enabled
     monitor[3] = "2"
     assert not bus.scan()[0].enabled
+
+
+def test_explicit_registration(monkeypatch, tmp_path):
+    import os
+
+    bus = Bus()
+    path = tmp_path / "generated.icc"
+    path.write_bytes(b"test")
+
+    def call(root, color, method, sig, identifier, scope, index, props, *, fds):
+        assert (method, sig, scope, index) == (
+            "CreateProfileWithFd",
+            "ssha{ss}",
+            "normal",
+            0,
+        )
+        assert props["Filename"] == str(path)
+        assert identifier == "icc-" + props["FILE_checksum"]
+        assert os.read(fds[index], 4) == b"test"
+
+    monkeypatch.setattr(bus, "call", call)
+    bus.register(path, b"test")
+    with pytest.raises(RuntimeError):
+        bus.register(path, b"changed")
