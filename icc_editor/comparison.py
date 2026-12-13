@@ -2,6 +2,7 @@ from PySide6 import QtWidgets as W
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPainter
 
+from .effects import AXES, transform
 from .patterns import PATTERNS, pattern
 from .widgets import button, label, scroll
 
@@ -69,7 +70,65 @@ class Patterns:
             )
         )
         w.tabs.insertTab(2, scroll(page), "Patterns")
+        self.effects = {}
+        self.axis = W.QComboBox()
+        self.axis.addItems(("Global", *AXES))
+        self.axis.setAccessibleName("Hue sector")
+        self.axis.currentIndexChanged.connect(self.select_axis)
+        advanced = W.QVBoxLayout()
+        advanced.addWidget(label("Pattern preview only", True))
+        advanced.addWidget(
+            label(
+                "Hue and saturation affect test windows only. ICC export, presets and display calibration exclude these effects."
+            )
+        )
+        self.sample = Canvas()
+        advanced.addWidget(self.sample)
+        advanced.addWidget(self.axis)
+        self.hue, self.saturation = W.QSpinBox(), W.QSpinBox()
+        for spin, name, lo, hi, initial, suffix in [
+            (self.hue, "Hue", -180, 180, 0, "°"),
+            (self.saturation, "Saturation", 0, 200, 100, " %"),
+        ]:
+            spin.setAccessibleName(name)
+            spin.setRange(lo, hi)
+            spin.setSuffix(suffix)
+            spin.setValue(initial)
+            bar = W.QSlider(Qt.Horizontal)
+            bar.setAccessibleName(name)
+            bar.setRange(lo, hi)
+            bar.setValue(initial)
+            spin.valueChanged.connect(bar.setValue)
+            bar.valueChanged.connect(spin.setValue)
+            spin.valueChanged.connect(self.edit_effect)
+            advanced.addWidget(label(name))
+            advanced.addWidget(bar)
+            advanced.addWidget(spin)
+        advanced.addWidget(button("Reset preview effects", self.clear))
+        advanced.addStretch()
+        w.tabs.insertTab(3, scroll(advanced), "Advanced")
         self.choice.currentIndexChanged.connect(self.update)
+        self.update()
+
+    def select_axis(self):
+        h, s = self.effects.get(self.axis.currentText(), (0, 100))
+        self.selecting = True
+        self.hue.setValue(h)
+        self.saturation.setValue(s)
+        self.selecting = False
+
+    def edit_effect(self):
+        if getattr(self, "selecting", False):
+            return
+        self.effects[self.axis.currentText()] = (
+            self.hue.value(),
+            self.saturation.value(),
+        )
+        self.update()
+
+    def clear(self):
+        self.effects.clear()
+        self.select_axis()
         self.update()
 
     def open(self):
@@ -80,7 +139,12 @@ class Patterns:
 
     def update(self):
         name = self.choice.currentText()
-        pixels = pattern(name)
+        pixels = transform(pattern(name), self.effects)
+        sample = transform(pattern("Color patches"), self.effects)
+        self.sample.image = QImage(sample.data, 6, 4, 18, QImage.Format_RGB888).copy()
+        self.sample.update()
+        if self.effects:
+            name += " · Preview effects"
         h, width, _ = pixels.shape
         self.canvas.image = QImage(
             pixels.data, width, h, width * 3, QImage.Format_RGB888

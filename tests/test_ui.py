@@ -90,3 +90,13 @@ def test_patterns(window, app):
         assert view.canvas.image.width() == 256
         view.close()
     assert not p.windows
+
+
+def test_isolated(window):
+    before = window.generated()
+    p = window.patterns
+    p.choice.setCurrentText("Primaries and secondaries")
+    p.axis.setCurrentText("Red")
+    p.hue.setValue(120)
+    assert p.canvas.image.pixelColor(0, 0).green() == 255
+    assert window.generated() == before

@@ -12,3 +12,14 @@ def test_patterns():
     assert gray[0, :, 0].tolist() == list(range(256))
     assert pattern("White point").min() == 255
     assert pattern("White clipping").max() == 255
+
+
+def test_six_axis():
+    from icc_editor.effects import transform
+
+    rgb = pattern("Primaries and secondaries")
+    red = transform(rgb, {"Red": (120, 100)})
+    assert red[0, 0].tolist() == [0, 255, 0]
+    np.testing.assert_array_equal(red[1], rgb[1])
+    gray = transform(rgb, {"Global": (0, 0)})
+    assert np.all(gray == 255)
