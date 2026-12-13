@@ -77,3 +77,16 @@ def test_displays(window, app, monkeypatch, tmp_path):
     wait(lambda: api.ramps == original)
     assert not panel.live.isChecked()
     panel.shutdown()
+
+
+def test_patterns(window, app):
+    p = window.patterns
+    p.open()
+    p.open()
+    p.choice.setCurrentText("Grayscale")
+    app.processEvents()
+    assert len(p.windows) == 2
+    for view in list(p.windows):
+        assert view.canvas.image.width() == 256
+        view.close()
+    assert not p.windows

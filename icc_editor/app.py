@@ -133,6 +133,9 @@ class Window(W.QMainWindow):
         self.settings.addWidget(self.device_info)
         self.settings.addStretch()
         self.tabs.addTab(scroll(self.settings), "Settings")
+        from .comparison import Patterns
+
+        self.patterns = Patterns(self)
         self.split.addWidget(center)
         self.right = W.QTabWidget()
         self.chart = Chart()
@@ -184,6 +187,8 @@ class Window(W.QMainWindow):
             box.exec()
 
     def closeEvent(self, event):
+        for view in list(self.patterns.windows):
+            view.close()
         if self.panel:
             self.panel.shutdown()
         super().closeEvent(event)
