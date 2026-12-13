@@ -1,0 +1,12 @@
+.venv/
+.env*
+*.key
+*.pem
+__pycache__/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+*.icc
+*.icm
