@@ -125,7 +125,7 @@ the defaults below. No cache directory is required during ordinary editing.
 | --- | --- | --- |
 | XDG_DATA_HOME | `~/.local/share` | Presets, icc, applications and icons |
 | XDG_CONFIG_HOME | `~/.config` | `icc-profile-editor/settings.json` |
-| XDG_STATE_HOME | `~/.local/state` | Previous defaults and preview recovery |
+| XDG_STATE_HOME | `~/.local/state` | Previous defaults, preview and activation recovery |
 | XDG_CACHE_HOME | `~/.cache` | Reserved |
 
 When the destination library is absent, the editor validates and copies

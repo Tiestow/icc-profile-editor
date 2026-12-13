@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a reproducible problem with the editor
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For vulnerabilities, follow SECURITY.md. Do not post personal ICC files,
+        credentials, private paths, serials, EDID fingerprints, recovery journals
+        or other identifying metadata. Avoid repeating unsafe display changes.
+  - type: input
+    id: version
+    attributes:
+      label: Application version or commit and installation method
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: System and display environment
+      value: |
+        Linux distribution and version:
+        Desktop environment and version:
+        Compositor and session (Wayland or X11):
+        Python version:
+        GPU and driver:
+        Monitor model (no serial):
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the last safe step and whether you were editing offline.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and recovery attempted
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics
+      description: Provide only the relevant redacted error message.

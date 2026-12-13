@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest an improvement to a workflow
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: benefit
+    attributes:
+      label: Expected benefit
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: textarea
+    id: platform
+    attributes:
+      label: Relevant platform limitations
+      description: Mention desktop or compositor constraints without identifying data.
