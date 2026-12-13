@@ -53,7 +53,9 @@ class Window(W.QMainWindow):
         command(file, "New sRGB", "Ctrl+N", lambda: self.load(Profile(srgb())))
         command(file, "Open…", "Ctrl+O", self.choose)
         command(file, "Compare file…", "Ctrl+Shift+O", self.choose_reference)
-        command(file, "Export ICC…", "Ctrl+Shift+S", self.save_file)
+        command(file, "Export ICC…", "Ctrl+Shift+S", self.save_file).setToolTip(
+            "Write a new ICC with edited calibration. Leaves display settings unchanged."
+        )
         self.toolbar.addSeparator()
         self.undo = command(
             edit, "Undo", "Ctrl+Z", lambda: self.travel(self.history, self.future)
@@ -81,9 +83,13 @@ class Window(W.QMainWindow):
         self.list.setAccessibleName("Saved presets")
         self.list.itemActivated.connect(lambda: self.attempt(self.load_preset))
         self.sidebar.addWidget(self.list)
+        save_preset = button("Save preset…", lambda: self.attempt(self.save_preset))
+        save_preset.setToolTip(
+            "Save adjustments and linear bypass for reuse. The source ICC and display stay unchanged."
+        )
         self.sidebar.addLayout(
             row(
-                button("Save…", lambda: self.attempt(self.save_preset)),
+                save_preset,
                 button("Load", lambda: self.attempt(self.load_preset)),
             )
         )
@@ -139,28 +145,55 @@ class Window(W.QMainWindow):
         layout.addWidget(self.name)
         self.tabs = W.QTabWidget()
         layout.addWidget(self.tabs)
+        self.increments = {}
+        for key, step, default, maximum, suffix in [
+            ("percent", 0.1, 1, 20, " %"),
+            ("gamma", 0.01, 0.05, 0.5, ""),
+            ("temperature", 50, 250, 2000, " K"),
+        ]:
+            spin = W.QDoubleSpinBox()
+            spin.setDecimals(0 if step == 50 else 2 if step == 0.01 else 1)
+            spin.setRange(step, maximum)
+            spin.setSingleStep(step)
+            spin.setSuffix(suffix)
+            spin.setAccessibleName(key.capitalize() + " click increment")
+            spin.setValue(default)
+            self.increments[key] = spin
         self.controls = {}
         self.link = W.QCheckBox("Link RGB channels")
+        self.link.setToolTip(
+            "Set all three gains or all three gammas to the next edited value. Uncheck to adjust separately."
+        )
         for rgb in (False, True):
             page = W.QVBoxLayout()
             if rgb:
                 page.addWidget(self.link)
+            else:
+                page.addWidget(label("Match two monitors", True))
+                page.addWidget(
+                    label(
+                        "Select the target and open its current profile. Show the same pattern on both displays, then enable Live preview. Match whites in RGB, midtones with gamma and shadows with Black lift. Export ICC or Apply when ready."
+                    )
+                )
             for key in DEFAULTS:
                 if ("_" in key) != rgb:
                     continue
-                control = Control(key)
+                control = Control(key, self.increments)
                 control.edited.connect(lambda x, k=key: self.edit_value(k, x))
                 self.controls[key] = control
                 page.addWidget(control)
             if not rgb:
                 page.addWidget(
                     label(
-                        "Digital brightness scales pixel values. Backlight power stays unchanged. Temperature is approximate."
+                        "Visual matching adjusts calibration curves. An instrument is needed to measure color accuracy. The ICC color-space description stays intact."
                     )
                 )
             page.addStretch()
             self.tabs.addTab(scroll(page), "RGB" if rgb else "Basic")
         self.flat = W.QCheckBox("Replace source calibration with linear ramps")
+        self.flat.setToolTip(
+            "Start from straight ramps instead of the original calibration. Uncheck to apply your edits over the original curves."
+        )
         self.flat.clicked.connect(lambda on: self.change(self.values, on))
         layout.addWidget(self.flat)
         self.settings = W.QVBoxLayout()
@@ -174,6 +207,14 @@ class Window(W.QMainWindow):
         self.timeout.setSuffix(" s")
         self.timeout.setAccessibleName("Live preview timeout")
         self.settings.addLayout(row(label("Live preview timeout"), self.timeout))
+        self.settings.addWidget(label("Slider click increments", True))
+        for key, spin in self.increments.items():
+            self.settings.addLayout(row(label(key.capitalize()), spin))
+        self.settings.addWidget(
+            label(
+                "Ctrl-click for one fine step. Shift-click for five normal steps. Temperature clicks round to 50 K."
+            )
+        )
         self.scheme.currentTextChanged.connect(lambda m: theme(self, m))
         W.QApplication.styleHints().colorSchemeChanged.connect(self.follow_system)
         self.device_info = W.QPlainTextEdit()
@@ -206,10 +247,13 @@ class Window(W.QMainWindow):
         curves.addWidget(self.chart, 1)
         curves.addWidget(
             label(
-                "Dotted diagonal · neutral     Short marks · baseline\nMove the pointer or use ← and → to inspect values."
+                "Dotted diagonal · linear   Short marks · original or reference   Long marks · modified\nMove the pointer or use ← and → to inspect values."
             )
         )
         self.warning = label("")
+        self.warning.setToolTip(
+            "Clipping merges several inputs into black or white. Levels estimate distinct 8-bit outputs from 256 inputs per channel. Fewer levels can cause banding."
+        )
         self.warning.setObjectName("warning")
         curves.addWidget(self.warning)
         self.summary = label("")

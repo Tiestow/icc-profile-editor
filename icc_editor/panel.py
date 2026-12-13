@@ -76,6 +76,15 @@ class Panel:
                 "Restore the interrupted preview's original gamma", self.preview.recover
             ),
         )
+        self.live.setToolTip(
+            "Temporarily replace display ramps. Each edit restarts automatic rollback. Cancel keeps your edits."
+        )
+        self.restore.setToolTip(
+            "Make the preceding recorded default active again if still associated."
+        )
+        self.apply.setToolTip(
+            "End preview, install a new ICC and activate it on this target. Excludes pattern effects."
+        )
         section.addWidget(self.recover)
         self.recover.setVisible(self.preview.pending())
         self.refresh_controls()

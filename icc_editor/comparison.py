@@ -4,7 +4,7 @@ from PySide6.QtGui import QImage, QPainter
 
 from .effects import AXES, transform
 from .patterns import PATTERNS, pattern
-from .widgets import button, label, scroll
+from .widgets import Slider, button, label, scroll
 
 
 class Canvas(W.QWidget):
@@ -79,13 +79,14 @@ class Patterns:
         advanced.addWidget(label("Pattern preview only", True))
         advanced.addWidget(
             label(
-                "Hue and saturation affect test windows only. ICC export, presets and display calibration exclude these effects."
+                "Hue, saturation and six-axis edits affect app patterns only. Apply, Export ICC, live display ramps and presets exclude them."
             )
         )
         self.sample = Canvas()
         advanced.addWidget(self.sample)
         advanced.addWidget(self.axis)
         self.hue, self.saturation = W.QSpinBox(), W.QSpinBox()
+        self.bars = {}
         for spin, name, lo, hi, initial, suffix in [
             (self.hue, "Hue", -180, 180, 0, "°"),
             (self.saturation, "Saturation", 0, 200, 100, " %"),
@@ -94,7 +95,13 @@ class Patterns:
             spin.setRange(lo, hi)
             spin.setSuffix(suffix)
             spin.setValue(initial)
-            bar = W.QSlider(Qt.Horizontal)
+            bar = self.bars[name] = Slider(
+                (lambda: w.increments["percent"].value())
+                if name == "Saturation"
+                else (lambda: 1)
+            )
+            if name == "Hue":
+                bar.setToolTip("Click for 1°, Shift-click for 5°. Pattern only.")
             bar.setAccessibleName(name)
             bar.setRange(lo, hi)
             bar.setValue(initial)

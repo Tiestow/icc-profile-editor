@@ -40,10 +40,75 @@ def scroll(layout):
     return area
 
 
+class Slider(W.QSlider):
+    """Use Qt's styled handle geometry in logical pixels, including RTL."""
+
+    def __init__(self, increment):
+        super().__init__(Qt.Horizontal)
+        self.increment = increment
+        self.setMinimumSize(72, 28)
+        self.setToolTip(
+            "Click toward a value using the step in Settings. Ctrl for one fine step, Shift for five clicks. Drag or use arrow keys for precision."
+        )
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton:
+            return super().mousePressEvent(event)
+        option = W.QStyleOptionSlider()
+        self.initStyleOption(option)
+        handle = self.style().subControlRect(
+            W.QStyle.CC_Slider, option, W.QStyle.SC_SliderHandle, self
+        )
+        x = event.position().x()
+        start = max(0, min(self.width() - 24, handle.center().x() - 12))
+        if start <= x <= start + 24:
+            self.offset = x - handle.left()
+            self.span = self.width() - handle.width()
+            self.reverse = option.upsideDown
+            self.setSliderDown(True)
+            return
+        step = max(1, round(self.increment()))
+        if event.modifiers() & Qt.ControlModifier:
+            step = 1
+        elif event.modifiers() & Qt.ShiftModifier:
+            step *= 5
+        direction = 1 if (x > handle.center().x()) != option.upsideDown else -1
+        self.setValue(self.value() + direction * step)
+
+    def mouseMoveEvent(self, event):
+        if self.isSliderDown() and event.buttons() & Qt.LeftButton:
+            self.setSliderPosition(
+                W.QStyle.sliderValueFromPosition(
+                    self.minimum(),
+                    self.maximum(),
+                    round(event.position().x() - self.offset),
+                    self.span,
+                    self.reverse,
+                )
+            )
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setSliderDown(False)
+        else:
+            super().mouseReleaseEvent(event)
+
+
+EXPLANATIONS = {
+    "brightness": "Raise to brighten digital output or lower to dim it. The physical backlight stays unchanged.",
+    "contrast": "Raise to separate tones around middle gray, risking clipping. Lower to compress the range.",
+    "lift": "Raise to lighten shadows or lower to deepen them and risk losing detail. Physical contrast stays unchanged.",
+    "gamma": "Raise to lighten midtones in all channels or lower to darken them.",
+    "gain": "Raise for more of this color or lower for less, especially in whites.",
+    "channel": "Raise to add this color in midtones or lower to reduce it.",
+    "temperature": "Higher kelvin looks cooler, lower looks warmer. This is approximate. Reset for unchanged white balance.",
+}
+
+
 class Control(W.QWidget):
     edited = Signal(float)
 
-    def __init__(self, key):
+    def __init__(self, key, increments):
         super().__init__()
         lo, hi, default, step = LIMITS[key]
         temp = key == "temperature"
@@ -63,7 +128,19 @@ class Control(W.QWidget):
         if temp:
             spin.setSpecialValueText("Unchanged")
         spin.setMinimumWidth(114)
-        bar = self.slider = W.QSlider(Qt.Horizontal)
+        kind = "temperature" if temp else "gamma" if "gamma" in key else "percent"
+        effect = EXPLANATIONS[
+            "channel"
+            if key.endswith("_gamma")
+            else "gain"
+            if key.endswith("_gain")
+            else key
+        ]
+        self.setToolTip(effect)
+        bar = self.slider = Slider(lambda: increments[kind].value() / step)
+        bar.setToolTip(effect + " " + bar.toolTip())
+        bar.setAccessibleDescription(effect)
+        spin.setToolTip(effect)
         bar.setRange(0, round((hi - lo) / step))
         bar.setAccessibleName(name)
         spin.setAccessibleName(name + " value")
@@ -92,6 +169,9 @@ class Chart(W.QWidget):
         super().__init__()
         self.setMinimumSize(240, 185)
         self.setAccessibleName("RGB calibration curves")
+        self.setToolTip(
+            "The dotted diagonal is linear. Short marks show the source or comparison file. Longer marks show the edited output. Hide channels to inspect overlaps."
+        )
         self.setMouseTracking(True)
         self.channels = [True] * 3
         self.mode = 0

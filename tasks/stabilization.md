@@ -7,7 +7,7 @@ synthetic profiles, isolated directories and fake display writers only.
 
 - [x] P0 Resolve XDG homes and copy valid legacy presets exclusively. Verify install, registration, association and activation including retries.
 - [x] P1 Separate target and source, guard writes and verify preview recovery across errors, cancellation and shutdown.
-- [ ] P2 Exercise track, handle, keyboard and settings interactions. Check guidance in both themes.
+- [x] P2 Exercise track, handle, keyboard and settings interactions. Check guidance in both themes.
 - [ ] P3 Verify document protection, history grouping, preferences and curve inspection.
 - [ ] P4 Run offscreen pytest, Ruff, distribution build, clean install, entry point and final review. Document residual hardware gates and configure CI.
 - [ ] Owner hardware checks per docs/verification.md before release.

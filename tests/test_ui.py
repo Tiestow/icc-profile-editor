@@ -218,3 +218,63 @@ def test_shutdown_during_preview(window):
     panel.shutdown()
     assert api.ramps == original
     assert not panel.preview.pending()
+
+
+@pytest.mark.parametrize(
+    "key,initial,expected",
+    [
+        ("brightness", 50, 51),
+        ("gamma", 1, 1.05),
+        ("temperature", 5000, 5250),
+        ("blue_gamma", 1, 1.05),
+    ],
+)
+def test_track_clicks(window, key, initial, expected, app):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    window.tabs.setCurrentIndex(int("_" in key))
+    c = window.controls[key]
+    c.spin.setValue(initial)
+    app.processEvents()
+    bar = c.slider
+    assert bar.height() >= 24
+    QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, QPoint(bar.width() - 3, 2))
+    assert c.spin.value() == window.values[key] == expected
+    QTest.mouseClick(
+        bar, Qt.LeftButton, Qt.ControlModifier, QPoint(3, bar.height() - 2)
+    )
+    assert c.spin.value() == pytest.approx(expected - c.step)
+    QTest.keyClick(bar, Qt.Key_Right)
+    assert c.spin.value() == expected
+
+
+def test_custom_track_and_drag(window, app):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    c = window.controls["contrast"]
+    window.increments["percent"].setValue(2)
+    bar = c.slider
+    app.processEvents()
+    QTest.mousePress(bar, Qt.LeftButton, Qt.NoModifier, QPoint(bar.width() // 2, 2))
+    assert bar.isSliderDown()
+    QTest.mouseMove(bar, QPoint(bar.width() - 1, 2))
+    QTest.mouseRelease(bar, Qt.LeftButton, Qt.NoModifier, QPoint(bar.width() - 1, 2))
+    assert c.spin.value() == 150
+    QTest.mouseClick(bar, Qt.LeftButton, Qt.ShiftModifier, QPoint(2, 2))
+    assert c.spin.value() == 140
+    c.spin.setValue(102.3)
+    assert window.values["contrast"] == 102.3
+
+
+def test_advanced_track(window, app):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    window.tabs.setCurrentIndex(3)
+    app.processEvents()
+    bar = window.patterns.bars["Saturation"]
+    window.increments["percent"].setValue(3)
+    QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, QPoint(1, 1))
+    assert window.patterns.saturation.value() == 97
