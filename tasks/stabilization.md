@@ -24,3 +24,9 @@ clean wheel installation, pip check, launcher validation, and an offscreen
 entry-point smoke test. The installed wheel reproduced 55,705 at 85% blue.
 Light and dark screenshots were reviewed offscreen. The hardware checklist
 remains open. Hosted CI results belong to the pushed commit.
+
+## Owner-approved release sequence
+
+- v0.1.0 uses the private stabilization branch for hardening. Separate tasks cover historical identity and provenance remediation, public documentation, screenshots, hardware acceptance and publication. Initial distribution uses repository installs and GitHub Releases wheels with source archives where appropriate. PyPI, AppImage and Flatpak remain deferred.
+- v0.1.1 prioritizes smaller UI orchestration components, explicit display states, scheduling and recovery boundaries, simpler Window, Panel and Manager code and stronger transition tests.
+- v0.1.2 tentatively targets reproducible builds, pinned release tooling, artifact verification, checksums and release infrastructure. Content-equivalent builds are acceptable for v0.1.0.

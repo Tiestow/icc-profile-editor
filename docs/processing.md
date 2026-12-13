@@ -141,3 +141,45 @@ steps, timeout in seconds, Qt geometry as hexadecimal, three splitter sizes
 and sidebar and inspector visibility. Invalid values fall back to defaults.
 Window placement depends on compositor policy. Preferences are saved on normal
 close. Neither display selection nor preview is resumed at startup.
+
+## Release hardening
+
+Display integration targets Ubuntu GNOME Wayland. Other compatible Linux
+desktops can edit offline. HDR, X11, KDE and other compositors have no
+supported display integration.
+
+The inspector uses best-effort metadata decoding. Installation requires a
+bounded dictionary with complete, unique keys, well-formed UTF-16 and
+consistent display bindings. The same-model exception described above only
+applies after strict parsing. Conflicting evidence stops installation.
+
+Manual export and installation flush and verify a staging file before an
+exclusive link. The resolved XDG ICC tree uses its parent for staging.
+Other export folders can stage locally. Failure never triggers direct writing
+into a watched directory. Exported ICCs can include serial numbers, device
+identifiers, original filenames and other metadata.
+
+Preset mutations take a separate advisory lock and reload the library.
+Stale changes to the same record fail. Version 1 JSON exports default to an
+empty monitor field. Explicit association export preserves the local key.
+
+The display writer holds the same advisory lock through the trial and decision.
+Before publication or activation, activation.json records the display identity,
+previous default path and SHA-256 fingerprints of previous and requested ICCs.
+The registered object path is added once known. A worker deadline starts after
+default and content verification. Keep rechecks both. Recovery rechecks identity,
+the original association and contents, and the expected trial state before a
+write. The record remains until Keep or verified restoration. Recovery restores
+the default rather than removing new associations. The compositor controls
+actual rendering. A verified colord selection cannot prove visual output.
+
+Live preview checks both input curves and quantized resampled ramps. Visual
+diagnostics are heuristics. Invalid numerical data remains an error. Persistent
+profile activation delegates ramp generation to GNOME. The editor does not
+assume access to those effective ramps.
+
+Catalogue signals invalidate a read-only background snapshot. A two-minute
+fallback and a shorter failure retry preserve the last successful list. Device
+scans have a three-second aggregate D-Bus budget. Optional catalogue refresh
+has a six-second budget with cancellation between requests and files. Kernel
+file reads and in-flight calls can still take time.

@@ -20,10 +20,6 @@ Verify the normal desktop entry point and the relevant failure paths. Exercise f
 
 ## Import record
 
-Engineering guidance derives from [Addy Osmani’s agent-skills 0.6.18](https://github.com/addyosmani/agent-skills/tree/e997ac5b9a74eab332d5e9793bb38a38c8cfdd74). See the [MIT license](LICENSE).
+Engineering skills and references derive from [Addy Osmani's agent-skills 0.6.18](https://github.com/addyosmani/agent-skills/tree/e997ac5b9a74eab332d5e9793bb38a38c8cfdd74). Retain the original copyright and [MIT terms](LICENSE).
 
-- Adapted root AGENTS.md and DESIGN.md. Preserved workbench guidance, typography and layout metrics, interaction states, accessibility, and the light and dark palette. Added the reusable control-border token from the source workbench stylesheet. Removed roadmap sequencing and framework-specific design mandates.
-- Imported the upstream engineering skills, agent persona, scripts, reference checklists, and MIT license from .agents. Adapted the auditor for Linux and corrected its references. Consolidated identical shared references using relative links.
-- Excluded the application-specific development skill, source README, phase reports, and architecture decisions as product and implementation records. Retained reusable engineering principles in the guidance above.
-- Excluded application source, feature styles, tests, fixtures, benchmarks, packaging, and project/toolchain configuration. Those files implement or verify application behavior and its Electron, Node, package-manager, persistence, and packaging choices.
-- Application requirements, architecture, toolchain, and release packaging remain open.
+Local adaptations consolidate shared references, adapt the accessibility auditor for Linux and align the workbench guidance with the desktop design system.

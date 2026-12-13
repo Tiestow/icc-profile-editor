@@ -109,3 +109,24 @@ in place and that hovering shows the profile title and filename in both themes.
   object with the correct filename. Check association, default and restoration.
 - [ ] If an old temporary registration remains, verify the recovery message,
   then repeat after signing back in. Check that unrelated profiles remain intact.
+
+## Release candidate acceptance
+
+Use synthetic files and fake displays in automation. The following checks
+require owner approval and remain outstanding on real hardware.
+
+- [ ] On the KTC M27P6 (DP-1) and Gigabyte G27Q20 (HDMI-1), record both defaults. Check Keep, Revert, Escape, close and unattended expiry with a mild edit for Apply, Set default and Restore previous.
+- [ ] Verify countdown placement on the other display where possible. Check that rollback needs no keyboard or pointer input.
+- [ ] Verify interruption and explicit recovery, concurrent instances, changed defaults, unrelated gamma changes, disconnection, policy refusal and post-login persistence.
+- [ ] Observe manual export and automatic installation in the watched directory. Verify complete bytes at first visibility, correct colord filenames and duplicate reuse.
+- [ ] Verify catalogue notifications and fallback refresh after service restart.
+- [ ] Check keyboard access, Orca and native Wayland scaling at 100%, 125%, 150% and 200%. Offscreen geometry testing alone cannot establish native behavior.
+
+## Dependency and integration gates
+
+CI scans the pinned development set and separately resolved runtime wheels on
+push, pull requests and weekly on the default branch. An incomplete scan fails
+separately from advisory findings. Python advisories cannot cover all native
+Qt components, system LittleCMS or distribution backports. Review native
+security updates separately. Review Dependabot changes manually. Require
+passing CI and human approval before merging short-lived branches or releasing.

@@ -89,13 +89,30 @@ supersede Night Light or other corrections. No temporary ICC files are registere
 
 **Apply** asks before installing an edited copy in the per-user ICC directory
 and making it the target's default. Check the model, connector and description.
-Any active preview is rolled back first. Output with every white channel below
-10% or less than 4% average rise from black to 90% input is blocked for
-display writes. Keep extreme experiments offline. Use **Set default** to activate an
-existing associated profile directly. **Restore previous** selects the preceding
-default recorded by this editor if still associated. These are persistent actions.
-The editor never deletes installed profiles. Keep a known-good profile available
-in GNOME Settings → Color.
+Any active preview rolls back first. The editor warns about very dark output,
+flat regions, bright spikes, lost midtones or tonal range, large jumps and
+reversals. Choose **Continue** only if you intend to try that result.
+Technical validation still applies. Offline experimentation remains available.
+
+**Apply**, **Set default** and **Restore previous** require a readable existing
+default. Select one in GNOME Color first if necessary. After activation is
+verified, choose **Keep changes** within the configured timeout (normally
+20 seconds). **Revert**, Escape, closing the dialog or waiting requests
+restoration of the previous default. The editor prefers another screen for
+the dialog when the compositor permits. If you cannot see it, wait without
+pressing keys. Reverting leaves installed files and associations in place.
+
+After interruption, reconnect the original monitor and select it. Use
+**Recover changes**. If the current default or gamma changed externally,
+check GNOME Color before proceeding. Keep a known-good profile available.
+Process termination, power loss and desktop service failure can prevent
+automatic restoration.
+
+ICC export preserves characterization and source metadata, which may include
+device identifiers, serials and original filenames. Review before sharing.
+Use a location outside GNOME's watched ICC folder for offline experiments.
+Export requires exclusive hard-link publication. Choose another filesystem
+if the destination cannot support it.
 
 ## Presets
 
@@ -104,7 +121,7 @@ Choose offline editing to save a general preset. Double-click or select and
 **Load**. Loading across monitors asks for confirmation. This applies the
 settings to the open source, so a different baseline can produce a different
 result. Use **Presets** to rename, duplicate, delete, import or export JSON.
-Files contain monitor identifiers when associated. Review before sharing.
+JSON export clears the monitor field unless you explicitly select **Include monitor association**. This option includes the device ID, connector, serial and EDID hash. Local associations stay intact. Review user-entered names before sharing.
 See [format and locations](processing.md).
 
 ## Troubleshooting
@@ -114,12 +131,12 @@ See [format and locations](processing.md).
 | Display service unavailable | Start inside your GNOME desktop session. Check colord is running and accessible. Hover over the message for details. Offline editing still works. |
 | Display unavailable or mirrored | Use separate active outputs. Check device enablement in Color settings. The editor requires matching connector, model and serial and checks again before writing. |
 | Preview refused or overwritten | Leave HDR, Night Light and third-party gamma loaders off for testing. The desktop must support reading and setting ramps. Use exported copies and GNOME Color if it does not. |
-| Preview interrupted | Reconnect the original display on its original connector, select the original default and use **Recover preview**. Recovery checks the saved device, profile and current ramp. It never runs automatically at startup. |
-| Recovery stopped after external changes | Re-select a known-good default in GNOME. If necessary sign out and back in. Only after verifying normal output and closing all editor instances, move the stale preview.json out of the state folder. |
+| Preview interrupted | Reconnect the original display on its original connector, select the original default and use **Recover changes**. Recovery checks the saved device, profile and current ramp. It never runs automatically at startup. |
+| Recovery stopped after external changes | Re-select a known-good default in GNOME. If necessary sign out and back in. Only after verifying normal output and closing all editor instances, move the stale preview.json or activation.json out of the state folder. |
 | Installation failed | Check write access and disk space. Use Export ICC with a fresh name, then import that file in GNOME Settings → Color for the intended display. |
 | Registration failed | Copy the installed filename from the error. In GNOME Settings → Color, select the correct display, add or import that file and enable it. Check again after signing in. Retrying identical bytes reuses the same path. |
 | Association or activation failed | A copy or association may already exist. Check the target and default in GNOME Color before retrying or restoring the previous profile. |
-| Another instance is previewing | Cancel in that instance first. For a crash, check Recover preview. A timer requires a running application and responsive desktop services. |
+| Another instance is previewing | Cancel in that instance first. For a crash, check Recover changes. A timer requires a running application and responsive desktop services. |
 | File already exists | Choose a fresh name. The editor refuses to replace even an earlier export. ICC v2 descriptions use printable ASCII. |
 | Different display binding | Open the source for the selected monitor. Copies for another unit of the same EDID model have stale mapping records removed during installation. |
 | Missing LittleCMS or Qt platform plugin | Check the system runtime, desktop libraries and selected virtual environment. For native Wayland diagnostics try `QT_QPA_PLATFORM=wayland python -m icc_editor`. |
@@ -132,7 +149,7 @@ title and filename when available.
 Matching ignores capitalization, leading and trailing spaces and repeated
 whitespace. The editor checks registered titles and readable ICC descriptions
 across displays, including unassigned profiles. It refreshes the list in the
-background outside live preview. Without colord, offline editing and export
+background on catalogue changes and periodically. Without colord, offline editing and export
 remain available and the editor cannot check registered names.
 
 Choose a distinct name to make profiles easier to identify. A matching name
