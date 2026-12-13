@@ -47,6 +47,8 @@ class Preview:
         return self.api.gamma(d)
 
     def update(self, d, curves):
+        if curves.max() < 0.1:
+            raise ValueError("Increase output before previewing a near-black profile")
         self.acquire()
         try:
             if self.pending() and self.device != d:

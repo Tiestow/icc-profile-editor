@@ -9,7 +9,7 @@ from PySide6.QtGui import QIcon
 from .curves import DEFAULTS, RGB, adjust, diagnostics, linear
 from .inspection import report
 from .lcms import srgb
-from .presets import Library, checked, preset, read_json
+from .presets import Library, checked, home, preset, read_json
 from .profile import Profile
 from .theme import theme
 from .widgets import Chart, Control, button, label, row, scroll
@@ -417,7 +417,8 @@ class Window(W.QMainWindow):
 
 
 def main():
-    W.QApplication.setDesktopFileName("icc-profile-editor")
+    if (home().parent / "applications" / "icc-profile-editor.desktop").is_file():
+        W.QApplication.setDesktopFileName("icc-profile-editor")
     app = W.QApplication(sys.argv)
     app.setApplicationName("ICC Profile Editor")
     w = Window()

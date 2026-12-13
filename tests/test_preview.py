@@ -67,3 +67,16 @@ def test_ignored(tmp_path):
         p.update(d, linear())
     p.cancel()
     assert not p.pending()
+
+
+def test_lock_and_no_blackout(tmp_path):
+    api = API()
+    p = Preview(api, tmp_path)
+    with pytest.raises(ValueError):
+        p.update(d, linear() * 0)
+    assert api.ramps == original
+    p.update(d, linear() * 0.9)
+    with pytest.raises(RuntimeError, match="Another"):
+        Preview(api, tmp_path).update(d, linear())
+    p.cancel()
+    assert api.ramps == original

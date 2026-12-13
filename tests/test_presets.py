@@ -29,3 +29,8 @@ def test_store(tmp_path):
 def test_bad(tmp_path, change):
     with pytest.raises(ValueError):
         Library(tmp_path).save(preset("A", {}) | change)
+
+
+def test_stale_rename(tmp_path):
+    with pytest.raises(ValueError):
+        Library(tmp_path).save(preset("New", {}), "Gone")

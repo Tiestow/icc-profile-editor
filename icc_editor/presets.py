@@ -78,6 +78,8 @@ class Library:
             raise ValueError("Choose a new preset name")
         items = self.items.copy()
         if previous:
+            if previous not in items:
+                raise ValueError("That preset has been removed")
             del items[previous]
         items[p["name"]] = p
         self.write(items)

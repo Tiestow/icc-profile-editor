@@ -59,3 +59,30 @@ def test_vcgt_formats():
     assert decode(formula)[0, 1] == pytest.approx(
         (1 / (decode(formula).shape[1] - 1)) ** 2
     )
+
+
+@pytest.mark.parametrize("formula", [True, False])
+def test_original_encoding(formula):
+    from icc_editor.writer import rebuild
+
+    p = Profile(srgb())
+    tail = (
+        pack(">I", 1) + pack(">iii", 131072, 0, 65536) * 3
+        if formula
+        else pack(">IHHH", 0, 3, 256, 1) + bytes(range(256)) * 3
+    )
+    tag = b"vcgt" + bytes(4) + tail
+    source = Profile(rebuild(p.data, p.tags | {b"vcgt": tag}))
+    assert Profile(render(source, "Test", {})).tags[b"vcgt"] == tag
+    assert Profile(render(source, "Blue", {"blue_gain": 85})).base[
+        2, -1
+    ] == pytest.approx(0.85, abs=0.00001)
+
+
+def test_invalid_files(tmp_path):
+    p = tmp_path / "broken.icc"
+    p.write_bytes(b"acsp")
+    with pytest.raises(ValueError):
+        Profile.open(p)
+    with pytest.raises(ValueError):
+        export(tmp_path / "file.txt", b"irrelevant")
