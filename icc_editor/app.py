@@ -6,6 +6,7 @@ from PySide6 import QtWidgets as W
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
 
+from . import preferences
 from .curves import DEFAULTS, RGB, adjust, diagnostics, linear
 from .inspection import report
 from .lcms import srgb
@@ -30,6 +31,7 @@ class Window(W.QMainWindow):
         self.monitor = ""
         self.source_key = ""
         self.saved = None
+        self.drag_start = None
         self.panel = None
         self.history = []
         self.future = []
@@ -179,6 +181,8 @@ class Window(W.QMainWindow):
                 if ("_" in key) != rgb:
                     continue
                 control = Control(key, self.increments)
+                control.slider.sliderPressed.connect(self.begin_drag)
+                control.slider.sliderReleased.connect(self.end_drag)
                 control.edited.connect(lambda x, k=key: self.edit_value(k, x))
                 self.controls[key] = control
                 page.addWidget(control)
@@ -264,11 +268,20 @@ class Window(W.QMainWindow):
         self.info.setAccessibleName("Profile details")
         self.right.addTab(self.info, "Profile information")
         self.split.addWidget(self.right)
-        self.split.setCollapsible(1, False)
-        self.split.setSizes([248, 490, 420])
+        self.split.setChildrenCollapsible(False)
+        self.pane_sizes = [248, 490, 420]
+        self.split.setSizes(self.pane_sizes)
+        self.split.splitterMoved.connect(self.remember_sizes)
+        preferences.restore(self)
+        self.name.textChanged.connect(self.mark_dirty)
         self.follow_system()
         self.load(Profile(srgb()))
         self.attempt(self.refresh_library)
+
+    def remember_sizes(self):
+        self.pane_sizes = [
+            size or prior for size, prior in zip(self.split.sizes(), self.pane_sizes)
+        ]
 
     def follow_system(self):
         theme(self, self.scheme.currentText())
@@ -288,6 +301,9 @@ class Window(W.QMainWindow):
 
     def dirty(self):
         return self.saved is not None and self.saved != self.snapshot()
+
+    def mark_dirty(self):
+        self.setWindowModified(self.dirty())
 
     def confirm_discard(self):
         if not self.dirty():
@@ -318,11 +334,21 @@ class Window(W.QMainWindow):
             view.close()
         if self.panel:
             self.panel.shutdown()
+        try:
+            preferences.save(self)
+        except OSError:
+            W.QMessageBox.warning(
+                self,
+                "Settings unavailable",
+                "Could not save preferences. Check access to your XDG config directory.",
+            )
         super().closeEvent(event)
 
     def load(self, p, source_key=""):
         if not self.confirm_discard():
             return
+        self.drag_start = None
+        self.saved = None
         self.source_key = source_key
         self.source.setText(
             "Source   "
@@ -336,7 +362,7 @@ class Window(W.QMainWindow):
         self.name.setText(
             p.name[:176] + " · Edited" if p.data[8] == 4 else p.name[:176] + " - Edited"
         )
-        self.setWindowTitle(p.name[:90] + " — ICC Profile Editor")
+        self.setWindowTitle(p.name[:90] + "[*] — ICC Profile Editor")
         self.info.setPlainText(report(p))
         self.summary.setText(
             f"{p.name[:90]}\nICC v{p.data[8]}   ·   RGB display   ·   "
@@ -347,6 +373,7 @@ class Window(W.QMainWindow):
         self.compare(None)
         self.restore((DEFAULTS, False))
         self.saved = self.snapshot()
+        self.mark_dirty()
         if self.panel:
             self.panel.refresh_controls()
 
@@ -384,6 +411,7 @@ class Window(W.QMainWindow):
     def write(self, path):
         export(path, self.generated())
         self.saved = self.snapshot()
+        self.mark_dirty()
 
     def save_file(self):
         path = W.QFileDialog.getSaveFileName(
@@ -403,6 +431,25 @@ class Window(W.QMainWindow):
         if self.link.isChecked() and "_" in key:
             keys = [c + "_" + key.split("_")[1] for c in RGB]
         self.change(self.values | dict.fromkeys(keys, value), self.reset)
+        self.controls[key].set(value)
+
+    def begin_drag(self):
+        self.drag_start = (self.values, self.reset)
+
+    def end_drag(self):
+        start, self.drag_start = self.drag_start, None
+        if start is not None and start != (self.values, self.reset):
+            self.record_edit(start)
+        self.history_actions()
+
+    def history_actions(self):
+        self.undo.setEnabled(bool(self.history) and self.drag_start is None)
+        self.redo.setEnabled(bool(self.future) and self.drag_start is None)
+
+    def record_edit(self, state):
+        self.history.append(state)
+        self.history = self.history[-500:]
+        self.future.clear()
 
     def travel(self, source, dest):
         dest.append((self.values, self.reset))
@@ -411,9 +458,8 @@ class Window(W.QMainWindow):
     def change(self, values, reset):
         if (values, reset) == (self.values, self.reset):
             return
-        self.history.append((self.values, self.reset))
-        self.history = self.history[-500:]
-        self.future.clear()
+        if self.drag_start is None:
+            self.record_edit((self.values, self.reset))
         self.restore((values, reset))
 
     def restore(self, state):
@@ -421,8 +467,8 @@ class Window(W.QMainWindow):
         self.flat.setChecked(self.reset)
         for key, c in self.controls.items():
             c.set(self.values[key])
-        self.undo.setEnabled(bool(self.history))
-        self.redo.setEnabled(bool(self.future))
+        self.history_actions()
+        self.mark_dirty()
         base = self.profile.base
         self.chart.modified = adjust(
             linear(base.shape[1]) if self.reset else base, self.values
@@ -445,7 +491,9 @@ class Window(W.QMainWindow):
         self.list.clear()
         for name, p in self.library.items.items():
             item = W.QListWidgetItem(name)
-            item.setToolTip(p["monitor"] or "All displays")
+            item.setToolTip(
+                "Monitor-specific preset" if p["monitor"] else "All displays"
+            )
             self.list.addItem(item)
             if name == select:
                 self.list.setCurrentItem(item)
@@ -463,6 +511,8 @@ class Window(W.QMainWindow):
         name, ok = W.QInputDialog.getText(self, "Save preset", "Name")
         if ok:
             self.store(preset(name, self.values, self.monitor, self.reset))
+            self.saved = self.values, self.reset, self.saved[2]
+            self.mark_dirty()
             return True
 
     def load_preset(self):

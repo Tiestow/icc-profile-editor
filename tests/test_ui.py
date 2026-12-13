@@ -278,3 +278,119 @@ def test_advanced_track(window, app):
     window.increments["percent"].setValue(3)
     QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, QPoint(1, 1))
     assert window.patterns.saturation.value() == 97
+
+
+def test_group_drag(window, app):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    window.tabs.setCurrentIndex(1)
+    window.link.click()
+    app.processEvents()
+    bar = window.controls["green_gain"].slider
+    QTest.mousePress(bar, Qt.LeftButton, Qt.NoModifier, QPoint(bar.width() - 5, 3))
+    for x in (100, 70, 50):
+        QTest.mouseMove(bar, QPoint(x, 3))
+    QTest.mouseRelease(bar, Qt.LeftButton, Qt.NoModifier, QPoint(50, 3))
+    assert len(window.history) == 1
+    end = window.values
+    assert end["red_gain"] == end["blue_gain"] < 100
+    window.undo.trigger()
+    assert not window.dirty()
+    window.redo.trigger()
+    assert window.values == end
+    assert window.dirty()
+
+
+def test_preferences(window, app):
+    window.scheme.setCurrentText("Dark")
+    window.side.hide()
+    window.timeout.setValue(39)
+    window.increments["gamma"].setValue(0.13)
+    window.resize(720, 550)
+    window.close()
+    w = Window()
+    w.show()
+    app.processEvents()
+    assert w.side.isHidden() and w.right.isVisible()
+    assert w.scheme.currentText() == "Dark"
+    assert w.timeout.value() == 39 and w.increments["gamma"].value() == 0.13
+    assert w.width() == 720
+    assert not w.dirty()
+    w.close()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        "{",
+        '{"version":2,"timeout":42}',
+        '{"version":1,"timeout":999,"sizes":[-1],"theme":[],"geometry":"bad"}',
+    ],
+)
+def test_bad_preferences(window, data):
+    from icc_editor.presets import home
+
+    home("config").mkdir(parents=True, exist_ok=True)
+    (home("config") / "settings.json").write_text(data)
+    other = Window()
+    assert other.timeout.value() == 20
+    assert other.scheme.currentText() == "System"
+    other.close()
+
+
+def test_unsaved_choices(window, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    window.edit_value("gamma", 1.3)
+    choice = "Cancel"
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: None)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(b for b in self.buttons() if choice in b.text()),
+    )
+    assert not window.confirm_discard()
+    choice = "Discard"
+    assert window.confirm_discard()
+    choice = "Export"
+    monkeypatch.setattr(window, "save_file", lambda: None)
+    assert not window.confirm_discard()
+    window.write(tmp_path / "out.icc")
+    assert not window.dirty()
+    window.undo.trigger()
+    assert window.dirty()
+    window.redo.trigger()
+    assert not window.dirty()
+
+
+def test_preset_dirty_and_history(window, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("Test", True))
+    window.edit_value("red_gain", 72)
+    window.save_preset()
+    assert not window.dirty()
+    window.edit_value("red_gain", 81)
+    window.load_preset()
+    assert not window.dirty()
+    window.undo.trigger()
+    assert window.values["red_gain"] == 81
+    window.redo.trigger()
+    assert window.values["red_gain"] == 72
+    window.name.setText("Different")
+    assert window.dirty()
+
+
+def test_panes(window, app):
+    window.split.setSizes([280, 370, 350])
+    window.remember_sizes()
+    sizes = window.pane_sizes
+    window.right.hide()
+    window.close()
+    w = Window()
+    w.show()
+    app.processEvents()
+    assert w.pane_sizes == sizes
+    assert w.side.isVisible() and w.right.isHidden()
+    w.close()
