@@ -114,3 +114,25 @@ def test_id_conflict(tmp_path, monkeypatch, case):
         ):
             manager.registered(left, path, data)
     assert not api.calls and path.read_bytes() == data
+
+
+def test_manual_watch(tmp_path, monkeypatch):
+    from icc_editor.writer import export
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    path = tmp_path / "icc" / "manual.icc"
+    path.parent.mkdir()
+    data = srgb()
+    seen = []
+    link = os.link
+
+    def watch(src, dest):
+        assert Path(src).parent != path.parent
+        link(src, dest)
+        seen.append(path.read_bytes())
+
+    monkeypatch.setattr(os, "link", watch)
+    export(path, data)
+    assert seen == [data]
+    with pytest.raises(FileExistsError):
+        export(path, data)

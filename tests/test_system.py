@@ -347,3 +347,16 @@ def test_registration_race_other_filename(tmp_path, monkeypatch):
     api.register = conflict
     Manager(api, tmp_path).install(left, data)
     assert api.devices[0].default_path == b.path
+
+
+def test_invalid_metadata():
+    from struct import pack
+
+    from icc_editor.system import verify_mapping
+
+    for start, size in [(500, 2), (32, 1), (32, 8), (12, 2), (34, 2)]:
+        with pytest.raises(ValueError):
+            verify_mapping(
+                left,
+                pack(">4s7I", b"dict", 0, 1, 16, start, size, 32, 2) + b"\x00A\xd8\x00",
+            )

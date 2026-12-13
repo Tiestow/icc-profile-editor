@@ -55,5 +55,6 @@ def render(profile, name, values, reset=False):
 def export(path, data):
     if Path(path).suffix.lower() not in (".icc", ".icm"):
         raise ValueError("Use .icc or .icm")
-    with open(path, "xb") as f:
-        f.write(data)
+    from .system import publish_icc
+
+    publish_icc(Path(path), data)

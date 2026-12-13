@@ -477,3 +477,29 @@ def test_catalog_offline(window, tmp_path):
     window.write(tmp_path / "offline.icc")
     assert window.name_warning.isHidden()
     assert Profile.open(tmp_path / "offline.icc").name == "Offline"
+
+
+@pytest.mark.parametrize("include", [True, False])
+def test_export_privacy(window, tmp_path, monkeypatch, include):
+    import json
+
+    from PySide6 import QtWidgets as W
+
+    from icc_editor.presets import preset
+
+    p = preset("Example", {}, "private")
+    monkeypatch.setattr(window, "selected", lambda: p)
+
+    def accept(box):
+        assert not box.checkBox().isChecked()
+        box.checkBox().setChecked(include)
+        return W.QMessageBox.Ok
+
+    monkeypatch.setattr(W.QMessageBox, "exec", accept)
+    path = tmp_path / "preset.json"
+    monkeypatch.setattr(
+        W.QFileDialog, "getSaveFileName", lambda *a, **kw: (str(path), "")
+    )
+    window.export_json()
+    assert json.loads(path.read_text())["monitor"] == ("private" if include else "")
+    assert p["monitor"] == "private"

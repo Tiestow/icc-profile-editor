@@ -558,7 +558,7 @@ class Window(W.QMainWindow):
         return self.library.items[self.list.currentItem().text()]
 
     def store(self, p, previous=None):
-        Library().save(p, previous)
+        (self.library or Library()).save(p, previous)
         self.refresh_library(p["name"])
 
     def save_preset(self):
@@ -602,7 +602,7 @@ class Window(W.QMainWindow):
             )
             == W.QMessageBox.Yes
         ):
-            Library().delete(p["name"])
+            self.library.delete(p["name"])
             self.refresh_library()
 
     def import_json(self):
@@ -614,6 +614,17 @@ class Window(W.QMainWindow):
 
     def export_json(self):
         p = self.selected()
+        include = W.QCheckBox(
+            "Include monitor association (device ID, serial, connector and EDID hash)"
+        )
+        if p["monitor"]:
+            box = W.QMessageBox(self)
+            box.setWindowTitle("Export preset")
+            box.setText("Monitor identifiers are private. Omit them when sharing.")
+            box.setCheckBox(include)
+            box.setStandardButtons(W.QMessageBox.Ok | W.QMessageBox.Cancel)
+            if box.exec() != W.QMessageBox.Ok:
+                return
         path = W.QFileDialog.getSaveFileName(
             self,
             "Export preset",
@@ -623,7 +634,9 @@ class Window(W.QMainWindow):
         )[0]
         if path:
             with open(path, "x") as f:
-                json.dump(p, f, indent=2)
+                json.dump(
+                    p if include.isChecked() else p | {"monitor": ""}, f, indent=2
+                )
 
 
 def main():

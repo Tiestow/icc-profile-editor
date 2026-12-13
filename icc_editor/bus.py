@@ -10,6 +10,7 @@ from pathlib import Path
 from dbus_next import BusType, Message, MessageType
 from dbus_next.aio import MessageBus
 
+from .files import regular
 from .profile import MAX_BYTES, directory, title
 from .system import Device, Entry
 
@@ -21,7 +22,7 @@ MUTTER = "org.gnome.Mutter.DisplayConfig"
 @lru_cache(maxsize=512)
 def embedded_description(path, mtime, size):
     # colord can normalize or override Title. Cache only the decoded name.
-    with path.open("rb") as source:
+    with regular(path) as source:
         data = source.read(size + 1)
     if len(data) != size:
         return ""
@@ -152,7 +153,7 @@ class Bus:
 
     def register(self, path, data):
         checksum = self.checksum(data)
-        with path.open("rb") as source:
+        with regular(path) as source:
             if source.read(len(data) + 1) != data:
                 raise RuntimeError("Installed ICC file changed")
             source.seek(0)

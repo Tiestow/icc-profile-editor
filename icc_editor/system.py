@@ -6,11 +6,12 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from struct import unpack_from
 from tempfile import NamedTemporaryFile
 
 import numpy as np
 
-from .inspection import metadata
+from .files import bounded
 from .presets import atomic, home, read_json, xdg
 from .profile import Profile, number
 
@@ -308,13 +309,19 @@ def publish_icc(path, data):
     """Expose exactly one complete, non-replacing directory entry to Mutter."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder = path.parent.resolve(strict=True)
-    staging = folder.parent
-    if staging == folder or staging.stat().st_dev != folder.stat().st_dev:
+    watched = (xdg() / "icc").resolve()
+    staging = (
+        watched.parent
+        if folder.is_relative_to(watched)
+        else (folder.parent if folder.name == "icc" else folder)
+    )
+    if staging.stat().st_dev != folder.stat().st_dev:
         raise OSError(
             "No same-filesystem staging directory outside the monitored ICC folder"
         )
     with NamedTemporaryFile(dir=staging, prefix=".icc-editor-") as temp:
-        temp.write(data)
+        if temp.write(data) != len(data):
+            raise OSError("Incomplete ICC write")
         temp.flush()
         os.fsync(temp.fileno())
         # The caller validated the ICC, including any installation-only edits.
@@ -323,19 +330,60 @@ def publish_icc(path, data):
 
 
 def verify_file(path, data):
-    if (
-        path.is_symlink()
-        or not path.is_file()
-        or path.stat().st_size != len(data)
-        or path.read_bytes() != data
-    ):
+    if bounded(path, len(data)) != data:
         raise ValueError("Installed file conflict. No existing file was replaced.")
+
+
+def bindings(tag):
+    """Parse complete dictionary records independently of the inspector."""
+    count, stride = number(tag, 8), number(tag, 12)
+    end = 16 + count * stride
+    if (
+        tag[:8] != b"dict" + bytes(4)
+        or count > 512
+        or stride not in (16, 24, 32)
+        or end > len(tag)
+    ):
+        raise ValueError("Invalid metadata directory")
+    result = {}
+    for pos in range(16, end, stride):
+        fields = []
+        for i in range(0, stride, 8):
+            start, size = unpack_from(">II", tag, pos + i)
+            if i and not start and not size:
+                fields.append("")
+                continue
+            if (
+                start < end
+                or start % 2
+                or size % 2
+                or start + size > len(tag)
+                or size > 65536
+            ):
+                raise ValueError("Invalid metadata offsets")
+            raw = tag[start : start + size]
+            if i < 16:
+                value = raw.decode("utf-16-be")
+                if "\0" in value:
+                    raise ValueError("Ambiguous metadata text")
+                fields.append(value)
+            elif raw[:4] != b"mluc" or len(raw) < 16:
+                raise ValueError("Invalid localized metadata")
+        key, value = fields[:2]
+        if not key or key in result:
+            raise ValueError("Duplicate or missing metadata key")
+        if key in ("EDID_md5", "EDID_model", "MAPPING_device_id") and (
+            not value or len(value) > 1024
+        ):
+            raise ValueError("Invalid display identifier")
+        result[key] = value
+    return list(result.items())
 
 
 def verify_mapping(d, tag):
     if not tag:
         return
-    entries = list(metadata(tag))
+    entries = bindings(tag)
     if tag[:4] != b"dict" or len(entries) != number(tag, 8):
         raise ValueError("Cannot verify display bindings in metadata")
     expected = {"MAPPING_device_id": d.id, "EDID_md5": d.edid}
@@ -350,11 +398,11 @@ def installation_copy(d, p):
     from .writer import rebuild
 
     tag = p.tags.get(b"meta", b"")
+    entries = bindings(tag) if b"meta" in p.tags else []
     try:
         verify_mapping(d, tag)
         return p.data
     except ValueError:
-        entries = list(metadata(tag))
         if len(entries) != number(tag, 8) or dict(entries).get("EDID_model") != d.model:
             raise
     # Keep all offsets into the dictionary payload stable. Only compact the

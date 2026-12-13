@@ -1,9 +1,11 @@
+import fcntl
 import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .curves import settings
+from .files import bounded, regular
 
 
 def xdg(kind="data"):
@@ -41,13 +43,7 @@ def atomic(path, data, *, exclusive=False):
 
 
 def json_bytes(path):
-    if not path.is_file() or path.stat().st_size > 4 * 1024**2:
-        raise ValueError("Invalid settings file or over 4 MiB")
-    with path.open("rb") as source:
-        data = source.read(4 * 1024**2 + 1)
-    if len(data) > 4 * 1024**2:
-        raise ValueError("File exceeds 4 MiB")
-    return data
+    return bounded(path, 4 * 1024**2)
 
 
 def parse_json(data):
@@ -95,7 +91,10 @@ class Library:
     def __init__(self, root=None):
         self.path = (root or home()) / "presets.json"
         if root is None and not self.path.exists():
-            self.migrate()
+            with self.lock() as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                if not self.path.exists():
+                    self.migrate()
         self.items = {}
         if self.path.exists():
             records = read_json(self.path)
@@ -104,6 +103,10 @@ class Library:
             for record in records:
                 p = checked(record)
                 self.items[p["name"]] = p
+
+    def lock(self):
+        self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        return regular(self.path.with_suffix(".lock"), lock=True)
 
     def migrate(self):
         old = Path.home() / ".local/data/icc-profile-editor/presets.json"
@@ -128,19 +131,26 @@ class Library:
             pass
 
     def save(self, p, previous=None):
-        p = checked(p)
-        if p["name"] != previous and p["name"] in self.items:
-            raise ValueError("Choose a new preset name")
-        items = self.items.copy()
-        if previous:
-            if previous not in items:
-                raise ValueError("That preset has been removed")
-            del items[previous]
-        items[p["name"]] = p
-        self.write(items)
+        self.mutate(previous, checked(p))
 
     def delete(self, name):
-        self.write({k: v for k, v in self.items.items() if k != name})
+        self.mutate(name, None)
+
+    def mutate(self, previous, p):
+        with self.lock() as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            items = Library(self.path.parent).items
+            if previous:
+                if previous not in items or items[previous] != self.items.get(previous):
+                    raise ValueError(
+                        "Preset changed or removed in another window. Reopen the library."
+                    )
+                del items[previous]
+            if p:
+                if p["name"] in items:
+                    raise ValueError("Choose a new preset name")
+                items[p["name"]] = p
+            self.write(items)
 
     def write(self, items):
         raw = json.dumps(list(items.values()), indent=2).encode()

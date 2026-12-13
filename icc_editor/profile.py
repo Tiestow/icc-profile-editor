@@ -4,6 +4,7 @@ from struct import unpack_from
 import numpy as np
 
 from .curves import linear
+from .files import bounded
 from .lcms import validate
 
 MAX_BYTES = 64 * 1024**2
@@ -80,10 +81,7 @@ class Profile:
     @classmethod
     def open(cls, path):
         path = Path(path)
-        if not path.is_file():
-            raise ValueError("Select a regular ICC file")
-        with path.open("rb") as f:
-            return cls(f.read(MAX_BYTES + 1), path)
+        return cls(bounded(path, MAX_BYTES, follow=True), path)
 
     def __init__(self, data, path=None):
         if (

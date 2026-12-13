@@ -34,3 +34,13 @@ def test_bad(tmp_path, change):
 def test_stale_rename(tmp_path):
     with pytest.raises(ValueError):
         Library(tmp_path).save(preset("New", {}), "Gone")
+
+
+def test_concurrent_updates(tmp_path):
+    a, b = Library(tmp_path), Library(tmp_path)
+    a.save(preset("A", {}))
+    b.save(preset("B", {}))
+    assert set(Library(tmp_path).items) == {"A", "B"}
+    b.save(preset("A", {"gamma": 1.5}), "A")
+    with pytest.raises(ValueError):
+        a.delete("A")
