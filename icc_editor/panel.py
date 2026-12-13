@@ -1,13 +1,14 @@
 """Serial worker for colord and Mutter. Only GUI callbacks touch widgets."""
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from time import monotonic
 
 from PySide6 import QtWidgets as W
 from PySide6.QtCore import QSignalBlocker, QTimer
 
 from .preview import Preview
-from .system import Manager
+from .system import Manager, check_output, verify_mapping
 from .widgets import button, label, row
 
 
@@ -20,6 +21,9 @@ class Panel:
         self.pool = ThreadPoolExecutor(1)
         self.tasks = []
         self.device = None
+        self.devices = []
+        self.cancelled = Event()
+        self.refreshing = False
         self.deadline = 0
         self.next_scan = 0
         self.change_due = 0
@@ -28,7 +32,7 @@ class Panel:
         w.panel = self
         section = W.QVBoxLayout()
         w.sidebar.insertLayout(0, section)
-        section.addWidget(label("Monitor", True))
+        section.addWidget(label("Target monitor", True))
         self.monitors = W.QComboBox()
         self.monitors.setAccessibleName("Target monitor")
         self.monitors.addItem("Offline editing", None)
@@ -36,6 +40,13 @@ class Panel:
         section.addWidget(self.monitors)
         self.details = label("Looking for displays…")
         section.addWidget(self.details)
+        self.open_current = button("Open current profile", self.open_default)
+        section.addWidget(self.open_current)
+        self.auto_load = W.QCheckBox("Load on monitor switch")
+        section.addWidget(self.auto_load)
+        self.mismatch_label = label("Source may belong to another display.")
+        self.mismatch_label.setObjectName("warning")
+        section.addWidget(self.mismatch_label)
         self.entries = W.QComboBox()
         self.entries.setAccessibleName("Associated profiles")
         section.addWidget(self.entries)
@@ -47,8 +58,13 @@ class Panel:
             lambda: self.confirm("Restore the previous profile", self.manager.restore),
         )
         section.addWidget(self.restore)
+        self.countdown = label("")
+        self.countdown.setObjectName("warning")
+        w.statusBar().addPermanentWidget(self.countdown)
         self.live = W.QCheckBox("Live preview · 20 s")
         self.live.clicked.connect(self.toggle)
+        w.timeout.valueChanged.connect(self.update_timeout)
+        self.update_timeout()
         section.addWidget(self.live)
         self.apply = button("Apply…", lambda: w.attempt(self.install))
         self.apply.setObjectName("primary")
@@ -68,11 +84,54 @@ class Panel:
         self.timer.start(60)
         self.tick()
 
+    def update_timeout(self):
+        if not self.live.isChecked():
+            self.live.setText(f"Live preview · {self.w.timeout.value()} s")
+
+    def mismatch(self):
+        d = self.device
+        if not d:
+            return False
+        p = self.w.profile
+        if self.w.source_key and self.w.source_key != d.key:
+            return True
+        try:
+            verify_mapping(d, p.tags.get(b"meta", b""))
+        except ValueError:
+            return True
+        owners = {
+            device.key
+            for device in self.devices
+            for entry in device.profiles
+            if p.path and str(p.path) == entry.file
+        }
+        return bool(owners and d.key not in owners)
+
+    def allow_source(self):
+        return (
+            not self.mismatch()
+            or W.QMessageBox.question(
+                self.w,
+                "Check source profile",
+                "The open source may belong to another monitor. Continue with the selected target?",
+                W.QMessageBox.Yes | W.QMessageBox.No,
+                W.QMessageBox.No,
+            )
+            == W.QMessageBox.Yes
+        )
+
+    def open_default(self):
+        d = self.device
+        if d and d.profiles:
+            self.w.attempt(lambda: self.w.open_file(d.profiles[0].file, d.key))
+
     def refresh_controls(self):
         live = self.live.isChecked()
         active = bool(self.device and self.device.enabled and not self.busy)
         self.monitors.setEnabled(not live and not self.busy)
         self.entries.setEnabled(not live and self.entries.count() > 0 and not self.busy)
+        self.open_current.setEnabled(self.entries.isEnabled())
+        self.mismatch_label.setVisible(self.mismatch())
         self.open.setEnabled(self.entries.isEnabled())
         self.default.setEnabled(active and self.entries.isEnabled())
         self.restore.setEnabled(
@@ -114,9 +173,12 @@ class Panel:
             self.details.setText("Select a display to apply a profile.")
             self.w.device_info.setPlainText("No monitor selected.")
         self.refresh_controls()
+        if self.auto_load.isChecked() and not self.refreshing:
+            self.open_default()
 
     def display(self, devices):
         old = self.device
+        self.devices = devices
         if self.live.isChecked() and old not in devices:
             self.stop()
         if devices and devices == [
@@ -128,17 +190,24 @@ class Panel:
             self.monitors.addItem("Offline editing", None)
             for d in devices:
                 self.monitors.addItem(f"{d.model} · {d.connector}", d)
-                if old and old.key == d.key:
+                if (
+                    old
+                    and old.key == d.key
+                    and sum(x.key == d.key for x in devices) == 1
+                ):
                     self.monitors.setCurrentIndex(self.monitors.count() - 1)
         if old != self.monitors.currentData() or not old:
+            self.refreshing = True
             self.choose()
+            self.refreshing = False
+        self.refresh_controls()
         if not devices:
             self.details.setText("No displays found. Offline editing available.")
 
     def open_entry(self):
         entry = self.entries.currentData()
         if entry:
-            self.w.attempt(lambda: self.w.open_file(entry.file))
+            self.w.attempt(lambda: self.w.open_file(entry.file, self.device.key))
 
     def make_default(self):
         entry = self.entries.currentData()
@@ -147,8 +216,9 @@ class Panel:
         )
 
     def install(self):
-        if self.w.chart.modified.max(axis=1).max() < 0.1:
-            raise ValueError("Increase output before applying a near-black profile")
+        check_output(self.w.chart.modified)
+        if not self.allow_source():
+            return
         data = self.w.generated()
         self.confirm(
             f"Install {self.w.name.text()} and make it the default",
@@ -174,17 +244,31 @@ class Panel:
         self.refresh_controls()
 
         def execute():
-            self.preview.cancel()
-            action(d)
+            try:
+                self.preview.cancel()
+            except Exception as exc:
+                future_error(exc, "rollback")
+            if action == self.preview.recover:
+                action(d)
+            else:
+                self.preview.exclusive(lambda: action(d))
 
         self.submit("apply", execute)
-        self.w.statusBar().showMessage("Updating display…")
+        self.w.statusBar().showMessage("Updating display…", 10000)
 
     def submit(self, kind, fn):
         self.tasks.append((kind, self.pool.submit(fn)))
 
     def toggle(self, on):
         if on:
+            if (
+                not self.allow_source()
+                or not self.device
+                or self.busy
+                or not self.live.isChecked()
+            ):
+                self.disable_live()
+                return
             self.changed()
             self.refresh_controls()
         else:
@@ -192,18 +276,23 @@ class Panel:
 
     def changed(self):
         if self.live.isChecked():
+            self.cancelled.set()
+            self.cancelled = Event()
             self.change_due = monotonic() + 0.35
-            self.deadline = self.change_due + 20
+            self.deadline = self.change_due + self.w.timeout.value()
 
     def disable_live(self):
+        self.cancelled.set()
+        self.countdown.clear()
         self.live.setChecked(False)
         self.deadline = self.change_due = 0
-        self.live.setText("Live preview · 20 s")
+        self.update_timeout()
 
     def stop(self):
         self.disable_live()
         self.busy = True
         self.refresh_controls()
+        self.countdown.setText("Ending preview…")
         self.submit("rollback", self.preview.cancel)
 
     def tick(self):
@@ -211,6 +300,7 @@ class Panel:
         while self.tasks and self.tasks[0][1].done():
             kind, future = self.tasks.pop(0)
             if kind in ("apply", "rollback"):
+                self.countdown.clear()
                 self.busy = False
                 self.next_scan = 0
                 self.recover.setVisible(self.preview.pending())
@@ -220,6 +310,10 @@ class Panel:
             except Exception as e:
                 if self.live.isChecked():
                     self.stop()
+                if kind == "apply":
+                    self.w.statusBar().showMessage(
+                        "Display change unconfirmed. Check GNOME Color."
+                    )
                 if kind == "scan":
                     self.display([])
                     self.details.setText(
@@ -227,7 +321,7 @@ class Panel:
                     )
                     self.details.setToolTip(str(e))
                 else:
-                    self.w.attempt(lambda err=e: future_error(err))
+                    self.w.attempt(lambda err=e: future_error(err, kind))
             else:
                 if kind == "scan":
                     self.display(result)
@@ -239,31 +333,51 @@ class Panel:
             self.live.setText(
                 f"Live preview · {max(0, int(self.deadline - now) + 1)} s"
             )
+            self.countdown.setText(self.live.text())
             if now >= self.deadline:
                 self.stop()
             elif self.change_due and now >= self.change_due and not self.tasks:
                 d = self.device
                 ramps = self.w.chart.modified.copy()
                 self.change_due = 0
-                self.submit("preview", lambda: self.preview.update(d, ramps))
+                token = self.cancelled
+                deadline = self.deadline
+                self.submit(
+                    "preview",
+                    lambda: self.preview.update(
+                        d, ramps, lambda: token.is_set() or monotonic() >= deadline
+                    ),
+                )
         if now >= self.next_scan and not self.tasks:
+            self.recover.setVisible(
+                not self.live.isChecked() and self.preview.pending()
+            )
             self.next_scan = now + 4
             self.submit("scan", self.api.scan)
+            if self.live.isChecked():
+                self.submit("check", self.preview.check)
 
     def shutdown(self):
         if self.closed:
             return
         self.closed = True
         self.timer.stop()
+        self.disable_live()
         pending = self.pool.submit(self.preview.cancel)
         if hasattr(self.api, "close"):
             self.pool.submit(self.api.close)
         self.pool.shutdown()
-        try:
-            pending.result()
-        except Exception as exc:
-            self.w.attempt(lambda err=exc: future_error(err))
+        for kind, future in [*self.tasks, ("rollback", pending)]:
+            if kind != "scan" and (error := future.exception()):
+                self.w.attempt(lambda: future_error(error, kind))
 
 
-def future_error(exc):
-    raise RuntimeError(str(exc) or "Display service timed out")
+def future_error(exc, kind):
+    reason = str(exc) or "Display service timed out"
+    if kind == "rollback":
+        reason = f"Restoration unverified. {reason}\nReconnect the original monitor and select its original default, then use Recover preview. If another app changed the display, check GNOME Color before retrying."
+    elif kind in ("preview", "check"):
+        reason = (
+            f"Preview stopped. {reason} Check the display while rollback completes."
+        )
+    raise RuntimeError(reason)

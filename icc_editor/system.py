@@ -5,6 +5,8 @@ import json
 import time
 from dataclasses import dataclass
 
+import numpy as np
+
 from .inspection import metadata
 from .presets import atomic, home, read_json, xdg
 from .profile import Profile, number
@@ -43,6 +45,24 @@ def select(devices, key):
             "Display disconnected, disabled or ambiguous. Refresh displays."
         )
     return matches[0]
+
+
+def check_output(curves):
+    # Reject isolated peaks, near-black whites and effectively flat output.
+    samples = np.array(
+        [np.interp([0, 0.9, 1], np.linspace(0, 1, len(c)), c) for c in curves]
+    )
+    black, high, white = samples.T
+    if (
+        not np.isfinite(curves).all()
+        or curves.min() < 0
+        or curves.max() > 1
+        or white.max() < 0.1
+        or (high - black).mean() < 0.04
+    ):
+        raise ValueError(
+            "Output is too dark or lacks tonal range. Increase brightness or reset adjustments before a display write."
+        )
 
 
 REGISTRATION_WAIT = 3.0
@@ -153,7 +173,9 @@ class Manager:
 
     def install(self, d, data):
         try:
-            data = installation_copy(d, Profile(data))
+            profile = Profile(data)
+            check_output(profile.base)
+            data = installation_copy(d, profile)
             path = (
                 xdg()
                 / "icc"

@@ -28,6 +28,8 @@ class Window(W.QMainWindow):
         self.statusBar().showMessage("Offline editing")
         self.statusBar().setMinimumHeight(24)
         self.monitor = ""
+        self.source_key = ""
+        self.saved = None
         self.panel = None
         self.history = []
         self.future = []
@@ -93,6 +95,13 @@ class Window(W.QMainWindow):
             ("Export JSON…", self.export_json),
         ]:
             command(presets, text, None, fn, False)
+        self.side_content = self.side
+        self.side = W.QScrollArea()
+        self.side.setWidgetResizable(True)
+        self.side.setFrameShape(W.QFrame.NoFrame)
+        self.side.setWidget(self.side_content)
+        self.side.setMinimumWidth(180)
+        self.list.setMinimumHeight(64)
         self.split.addWidget(self.side)
         activity = W.QToolBar("Panels", self)
         activity.setMovable(False)
@@ -121,6 +130,8 @@ class Window(W.QMainWindow):
             action.triggered.connect(fn)
         center = W.QWidget()
         layout = W.QVBoxLayout(center)
+        self.source = label("")
+        layout.addWidget(self.source)
         layout.addWidget(label("Export description", True))
         self.name = W.QLineEdit()
         self.name.setAccessibleName("Export description")
@@ -157,6 +168,12 @@ class Window(W.QMainWindow):
         self.scheme.addItems(["System", "Light", "Dark"])
         self.scheme.setAccessibleName("Theme")
         self.settings.addLayout(row(label("Theme"), self.scheme))
+        self.timeout = W.QSpinBox()
+        self.timeout.setRange(10, 60)
+        self.timeout.setValue(20)
+        self.timeout.setSuffix(" s")
+        self.timeout.setAccessibleName("Live preview timeout")
+        self.settings.addLayout(row(label("Live preview timeout"), self.timeout))
         self.scheme.currentTextChanged.connect(lambda m: theme(self, m))
         W.QApplication.styleHints().colorSchemeChanged.connect(self.follow_system)
         self.device_info = W.QPlainTextEdit()
@@ -222,14 +239,53 @@ class Window(W.QMainWindow):
             box.setText(str(e))
             box.exec()
 
+    def snapshot(self):
+        return self.values, self.reset, self.name.text()
+
+    def dirty(self):
+        return self.saved is not None and self.saved != self.snapshot()
+
+    def confirm_discard(self):
+        if not self.dirty():
+            return True
+        box = W.QMessageBox(self)
+        box.setWindowTitle("Unsaved changes")
+        box.setText("Keep your edits before leaving this document?")
+        box.setInformativeText(
+            "Export ICC saves the resulting profile. A preset saves only adjustments and linear bypass. Apply changes the display separately."
+        )
+        export_button = box.addButton("Export ICC…", W.QMessageBox.AcceptRole)
+        preset_button = box.addButton("Save preset…", W.QMessageBox.ActionRole)
+        discard = box.addButton(W.QMessageBox.Discard)
+        box.setDefaultButton(box.addButton(W.QMessageBox.Cancel))
+        box.exec()
+        choice = box.clickedButton()
+        if choice == export_button:
+            return bool(self.attempt(self.save_file))
+        if choice == preset_button:
+            return bool(self.attempt(self.save_preset))
+        return choice == discard
+
     def closeEvent(self, event):
+        if not self.confirm_discard():
+            event.ignore()
+            return
         for view in list(self.patterns.windows):
             view.close()
         if self.panel:
             self.panel.shutdown()
         super().closeEvent(event)
 
-    def load(self, p):
+    def load(self, p, source_key=""):
+        if not self.confirm_discard():
+            return
+        self.source_key = source_key
+        self.source.setText(
+            "Source   "
+            + p.name[:75]
+            + (" · " + p.path.name[:55] if p.path else " · Generic")
+        )
+        self.source.setToolTip(p.name)
         if self.panel and self.panel.live.isChecked():
             self.panel.stop()
         self.profile = p
@@ -246,6 +302,9 @@ class Window(W.QMainWindow):
         self.future.clear()
         self.compare(None)
         self.restore((DEFAULTS, False))
+        self.saved = self.snapshot()
+        if self.panel:
+            self.panel.refresh_controls()
 
     def choose_reference(self):
         path = W.QFileDialog.getOpenFileName(
@@ -272,14 +331,15 @@ class Window(W.QMainWindow):
         if path:
             self.open_file(path)
 
-    def open_file(self, path):
-        self.load(Profile.open(path))
+    def open_file(self, path, source_key=""):
+        self.load(Profile.open(path), source_key)
 
     def generated(self):
         return render(self.profile, self.name.text(), self.values, self.reset)
 
     def write(self, path):
         export(path, self.generated())
+        self.saved = self.snapshot()
 
     def save_file(self):
         path = W.QFileDialog.getSaveFileName(
@@ -292,6 +352,7 @@ class Window(W.QMainWindow):
         if path:
             self.write(path)
             self.statusBar().showMessage("Exported " + path, 5000)
+            return True
 
     def edit_value(self, key, value):
         keys = [key]
@@ -358,6 +419,7 @@ class Window(W.QMainWindow):
         name, ok = W.QInputDialog.getText(self, "Save preset", "Name")
         if ok:
             self.store(preset(name, self.values, self.monitor, self.reset))
+            return True
 
     def load_preset(self):
         p = self.selected()

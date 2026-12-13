@@ -80,3 +80,87 @@ def test_lock_and_no_blackout(tmp_path):
         Preview(api, tmp_path).update(d, linear())
     p.cancel()
     assert api.ramps == original
+
+
+def test_cancel_before_write(tmp_path):
+    api = API()
+    p = Preview(api, tmp_path)
+    api.set_gamma = lambda *_: pytest.fail("stale write")
+    p.update(d, linear(), lambda: True)
+    p.cancel()
+    assert not p.pending()
+
+
+def test_ramp_changed_between_snapshot_and_write(tmp_path):
+    api = API()
+    p = Preview(api, tmp_path)
+    readings = iter([original, [[0, 7000, 65535]] * 3])
+    api.gamma = lambda device: ((3, 1), next(readings))
+    api.set_gamma = lambda *_: pytest.fail("overwrote external gamma")
+    with pytest.raises(RuntimeError, match="changed"):
+        p.update(d, linear())
+
+
+def test_missing_record(tmp_path):
+    p = Preview(API(), tmp_path)
+    p.update(d, linear())
+    p.path.unlink()
+    with pytest.raises(RuntimeError, match="missing"):
+        p.cancel()
+
+
+def test_failed_readback_retry(tmp_path):
+    api = API()
+    p = Preview(api, tmp_path)
+    p.update(d, linear())
+
+    def fail(target, ramps):
+        api.ramps = ramps
+        raise TimeoutError
+
+    api.set_gamma = fail
+    with pytest.raises(TimeoutError):
+        p.cancel()
+    assert p.pending()
+    Preview(api, tmp_path).recover(d)
+    assert not p.pending()
+
+
+def test_changed_profile_and_busy_writer(tmp_path):
+    from dataclasses import replace
+
+    from icc_editor.system import Entry
+
+    api = API()
+    p = Preview(api, tmp_path)
+    p.update(d, linear())
+    with pytest.raises(RuntimeError, match="Another"):
+        Preview(api, tmp_path).exclusive(lambda: pytest.fail("concurrent write"))
+    api.devices = [replace(d, profiles=(Entry("/new", "new", ""),))]
+    with pytest.raises(RuntimeError, match="default"):
+        p.cancel()
+    assert p.pending()
+
+
+def test_black_except_single_spike(tmp_path):
+    c = linear() * 0
+    c[2, -1] = 1
+    with pytest.raises(ValueError):
+        Preview(API(), tmp_path).update(d, c)
+
+
+def test_readback_failure_retains_recovery(tmp_path):
+    api = API()
+    p = Preview(api, tmp_path)
+    p.update(d, linear())
+
+    def ignored(target, ramps):
+        pass
+
+    api.set_gamma = ignored
+    with pytest.raises(RuntimeError, match="verify"):
+        p.cancel()
+    assert p.pending()
+    api.set_gamma = API.set_gamma.__get__(api)
+    Preview(api, tmp_path).recover(d)
+    assert api.ramps == original

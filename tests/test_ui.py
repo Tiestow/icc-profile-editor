@@ -16,10 +16,13 @@ def app():
 @pytest.fixture
 def window(tmp_path, app, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     w = Window()
     w.show()
     app.processEvents()
     yield w
+    w.confirm_discard = lambda: True
     w.close()
 
 
@@ -136,3 +139,82 @@ def test_compare_reference(window, tmp_path):
     assert window.generated() == before
     window.compare(None)
     assert window.chart.original[0, -1] == 1
+
+
+def test_monitor_source_protection(window, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from test_preview import API, d
+
+    from icc_editor.panel import Panel
+    from icc_editor.system import Entry
+
+    f = tmp_path / "a.icc"
+    window.write(f)
+    left = replace(d, profiles=(Entry("/a", "Default A", str(f)),))
+    right = replace(
+        d, id="right", connector="DP-3", profiles=(Entry("/b", "B", str(f)),)
+    )
+    api = API()
+    api.devices = [left, right]
+    panel = Panel(window, api)
+    panel.display(api.devices)
+    panel.monitors.setCurrentIndex(1)
+    panel.open_current.click()
+    assert window.source_key == left.key
+    window.edit_value("gamma", 1.3)
+    panel.auto_load.setChecked(True)
+    monkeypatch.setattr(window, "confirm_discard", lambda: False)
+    panel.monitors.setCurrentIndex(2)
+    assert window.values["gamma"] == 1.3
+    assert panel.mismatch()
+    monkeypatch.setattr(panel, "allow_source", lambda: False)
+    panel.live.click()
+    assert not panel.live.isChecked()
+    panel.display([right, left])
+    assert panel.device == right
+    panel.display([left])
+    assert panel.device is None
+    panel.display([right, right])
+    assert panel.device is None
+
+
+def test_dirty_cancel(window, monkeypatch):
+    from icc_editor.lcms import srgb
+
+    window.name.setText("Another name")
+    assert window.dirty()
+    monkeypatch.setattr(window, "confirm_discard", lambda: False)
+    window.load(Profile(srgb()))
+    assert window.name.text() == "Another name"
+    assert not window.close()
+
+
+def test_shutdown_during_preview(window):
+    from threading import Event
+
+    from test_preview import API, d, original
+
+    from icc_editor.panel import Panel
+
+    api = API()
+    panel = Panel(window, api)
+    panel.display([d])
+    panel.monitors.setCurrentIndex(1)
+    panel.live.click()
+    started = Event()
+
+    def read(device):
+        started.set()
+        assert panel.cancelled.wait(2)
+        return (3, 1), original
+
+    api.gamma = read
+    panel.submit(
+        "preview",
+        lambda: panel.preview.update(d, window.chart.modified, panel.cancelled.is_set),
+    )
+    assert started.wait(2)
+    panel.shutdown()
+    assert api.ramps == original
+    assert not panel.preview.pending()

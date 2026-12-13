@@ -7,7 +7,7 @@ import json
 import numpy as np
 
 from .presets import atomic, home, read_json
-from .system import Manager
+from .system import Manager, check_output
 
 
 def fingerprint(ramps):
@@ -42,13 +42,31 @@ class Preview:
             self.lock.close()
         self.lock = None
 
+    def exclusive(self, action):
+        self.acquire()
+        try:
+            if self.pending():
+                raise RuntimeError(
+                    "Recover the interrupted preview before changing profiles."
+                )
+            return action()
+        finally:
+            self.release()
+
     def snapshot(self, d):
         Manager(self.api).current(d)
         return self.api.gamma(d)
 
-    def update(self, d, curves):
-        if curves.max() < 0.1:
-            raise ValueError("Increase output before previewing a near-black profile")
+    def check(self):
+        if self.device:
+            _, ramps = self.snapshot(self.device)
+            if fingerprint(ramps) not in read_json(self.path)["allowed"]:
+                raise RuntimeError("Gamma changed outside this editor")
+
+    def update(self, d, curves, cancelled=lambda: False):
+        check_output(curves)
+        if cancelled():
+            return
         self.acquire()
         try:
             if self.pending() and self.device != d:
@@ -63,6 +81,7 @@ class Preview:
             else:
                 record = {
                     "device": d.key,
+                    "identity": [d.vendor, d.model],
                     "profile": [p.path for p in d.profiles[:1]],
                     "original": old,
                 }
@@ -76,11 +95,19 @@ class Preview:
                 .tolist()
                 for c in curves
             ]
+            if cancelled():
+                if not self.device:
+                    self.release()
+                return
             record["allowed"] = [fingerprint(old), fingerprint(ramps)]
             atomic(self.path, json.dumps(record).encode())
             self.device = d
+            if self.snapshot(d) != (target, old):
+                raise RuntimeError("Gamma or controller changed before preview")
+            if cancelled():
+                return
             self.api.set_gamma(target, ramps)
-            if self.api.gamma(d)[1] != ramps:
+            if self.snapshot(d) != (target, ramps):
                 raise RuntimeError("Mutter did not confirm the requested gamma ramp")
             record["allowed"] = [fingerprint(ramps)]
             atomic(self.path, json.dumps(record).encode())
@@ -97,11 +124,15 @@ class Preview:
         self.acquire()
         try:
             if not self.pending():
-                return
+                raise RuntimeError(
+                    "Preview recovery record is missing. Check GNOME Color."
+                )
             record = read_json(self.path)
-            if record["device"] != d.key or record["profile"] != [
-                p.path for p in d.profiles[:1]
-            ]:
+            if (
+                record.get("identity", [d.vendor, d.model]) != [d.vendor, d.model]
+                or record["device"] != d.key
+                or record["profile"] != [p.path for p in d.profiles[:1]]
+            ):
                 raise RuntimeError(
                     "Select the original display and default profile for recovery"
                 )
@@ -118,8 +149,10 @@ class Preview:
                     for c in old
                 ):
                     raise ValueError("Incompatible recovery data")
+                if self.snapshot(d) != (target, current):
+                    raise RuntimeError("Controller or gamma changed before restoration")
                 self.api.set_gamma(target, old)
-                if self.snapshot(d)[1] != old:
+                if self.snapshot(d) != (target, old):
                     raise RuntimeError("Could not verify gamma restoration")
             self.path.unlink()
         finally:
