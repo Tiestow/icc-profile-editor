@@ -3,15 +3,23 @@
 ## Choose a baseline
 
 Open an ICC or ICM file, or create a generic **New sRGB** document. To work
-from GNOME, select the monitor by model and connector, select one of its
-associated profiles and click **Open**. The first entry is the current default.
-Selecting a monitor alone changes the target and preset association. It leaves
-the open document in place. Check the window title before previewing or applying.
-See **Settings** for vendor, connector, device ID, EDID hash and associated
-filenames. The sidebar can be collapsed with Ctrl+B.
+from GNOME, select the **Target monitor** by model and connector and choose
+**Open current profile**. The first associated entry is the active default.
+Use **Open** for a different entry. Check **Source** above the export description.
+**Load on monitor switch** opts into opening defaults on selection. Otherwise
+changing targets keeps the document. Cancelling a load also keeps the document.
+After disconnection or ambiguous detection, select the target again. Automatic
+refresh never loads a new source. Ctrl+B toggles the sidebar.
 
-The editor has one working document. Export or save a preset before opening
-another document or quitting. **Compare file** (Ctrl+Shift+O) overlays another
+A warning appears for conflicting embedded bindings, a different source
+monitor or a file associated only with another detected display. Generic and
+unbound profiles can still be intentional. Check both monitors before proceeding.
+A confirmation cannot override an incompatible embedded installation binding.
+
+The title marks unsaved edits. Before replacing a document or closing, export
+an ICC, save a preset, discard or cancel. A preset omits the source and export
+description. Export to keep the description. Apply is separate from saving.
+**Compare file** (Ctrl+Shift+O) overlays another
 file's calibration as the reference without changing the document. **Use source**
 returns to the imported baseline. **Profile information** describes the source,
 including its XYZ and tone-response data where available.
@@ -44,19 +52,46 @@ including its XYZ and tone-response data where available.
    Choose Global or one of six hue sectors. Reset these effects before
    comparing unmodified patterns. They are excluded from ICCs and presets.
 
+## Controls and settings
+
+Click above or below the narrow groove within the slider row to move one
+step toward that side. The handle can be grabbed within a larger target.
+Change steps in **Settings**. Ctrl-click uses the fine step. Shift-click
+uses five normal steps. Dragging, arrow keys and typed values retain their
+own precision. Each drag is one undo operation, including linked channels.
+
+| Control | Normal click | Fine click |
+| --- | --- | --- |
+| Percentages | 1 percentage point | 0.1 point |
+| Gamma | 0.05 | 0.01 |
+| Temperature | 250 K | 50 K |
+
+Temperature steps round to the nearest 50 K. Reset selects Unchanged.
+Pattern saturation uses whole percentage points and hue steps by one degree.
+Higher temperature looks cooler. Higher gain strengthens that channel.
+Higher gamma brightens midtones. Raising contrast separates tones around
+middle gray and can clip the ends. Raising lift reveals shadows without
+increasing physical contrast. To reduce these effects, lower the value.
+The chart's dotted diagonal is linear. Short marks show the original or
+external reference and long marks show the edit. The R, G and B readings
+help separate overlapping traces. The level estimate describes quantized
+output steps and cannot determine the panel's physical bit depth.
+
 ## Preview and apply
 
 **Live preview** temporarily writes the edited ramps to the selected display.
 It starts off. A 350 ms pause after editing starts an update. Each edit restarts
-the 20-second timeout. **Cancel**, toggling off, opening another source,
+the timeout (20 seconds by default, configurable from 10 to 60 seconds).
+The status bar shows time remaining even with the sidebar hidden. **Cancel**, toggling off, opening another source,
 normal close or timeout requests the original hardware ramps. Cancel keeps
 your edits. The preview replaces the entire active ramp and may temporarily
 supersede Night Light or other corrections. No temporary ICC files are registered.
 
 **Apply** asks before installing an edited copy in the per-user ICC directory
 and making it the target's default. Check the model, connector and description.
-Any active preview is rolled back first. Near-black edits with all ramp maxima
-below 10% are restricted to offline export. Use **Set default** to activate an
+Any active preview is rolled back first. Output with every white channel below
+10% or less than 4% average rise from black to 90% input is blocked for
+display writes. Keep extreme experiments offline. Use **Set default** to activate an
 existing associated profile directly. **Restore previous** selects the preceding
 default recorded by this editor if still associated. These are persistent actions.
 The editor never deletes installed profiles. Keep a known-good profile available
@@ -64,7 +99,7 @@ in GNOME Settings → Color.
 
 ## Presets
 
-**Save** stores the adjustments, linear bypass and selected monitor association.
+**Save preset** stores the adjustments, linear bypass and selected monitor association.
 Choose offline editing to save a general preset. Double-click or select and
 **Load**. Loading across monitors asks for confirmation. This applies the
 settings to the open source, so a different baseline can produce a different
@@ -81,7 +116,10 @@ See [format and locations](processing.md).
 | Preview refused or overwritten | Leave HDR, Night Light and third-party gamma loaders off for testing. The desktop must support reading and setting ramps. Use exported copies and GNOME Color if it does not. |
 | Preview interrupted | Reconnect the original display on its original connector, select the original default and use **Recover preview**. Recovery checks the saved device, profile and current ramp. It never runs automatically at startup. |
 | Recovery stopped after external changes | Re-select a known-good default in GNOME. If necessary sign out and back in. Only after verifying normal output and closing all editor instances, move the stale preview.json out of the state folder. |
-| Registration timed out | Check GNOME Color for the installed copy. Sign in again if directory monitoring missed it. Retrying identical bytes reuses the same path. A partial failure can leave a permanent copy or association. |
+| Installation failed | Check write access and disk space. Use Export ICC with a fresh name, then import that file in GNOME Settings → Color for the intended display. |
+| Registration failed | Copy the installed filename from the error. In GNOME Settings → Color, select the correct display, add or import that file and enable it. Check again after signing in. Retrying identical bytes reuses the same path. |
+| Association or activation failed | A copy or association may already exist. Check the target and default in GNOME Color before retrying or restoring the previous profile. |
+| Another instance is previewing | Cancel in that instance first. For a crash, check Recover preview. A timer requires a running application and responsive desktop services. |
 | File already exists | Choose a fresh name. The editor refuses to replace even an earlier export. ICC v2 descriptions use printable ASCII. |
 | Different display binding | Open the source for the selected monitor. Copies for another unit of the same EDID model have stale mapping records removed during installation. |
 | Missing LittleCMS or Qt platform plugin | Check the system runtime, desktop libraries and selected virtual environment. For native Wayland diagnostics try `QT_QPA_PLATFORM=wayland python -m icc_editor`. |

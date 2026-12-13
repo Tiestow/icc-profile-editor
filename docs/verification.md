@@ -40,3 +40,25 @@ default of each display in GNOME Color first and keep a known-good reference.
   mirrored outputs and other compositor pipelines have no support guarantee.
 
 Do not infer physical calibration accuracy from these checks.
+
+## Owner field result and stabilization checks
+
+The owner visually matched a Gigabyte G27Q20T to a KTC M27P6 on Ubuntu
+GNOME Wayland using RGB gain, individual gamma and black lift. Export and
+manual installation succeeded. Apply previously used the wrong data directory.
+This observation predates the stabilization changes.
+
+Automated tests use synthetic profiles, simulated displays and offscreen Qt.
+An isolated D-Bus transport check delivered a synthetic ICC to a fake receiver
+through a Unix file descriptor. This leaves real desktop registration unverified.
+
+- [ ] With XDG_DATA_HOME unset, verify the installed bytes in `~/.local/share/icc`,
+  the colord filename and association, and the intended default on both displays.
+  Repeat with an absolute data home shared by GNOME and the editor.
+- [ ] Check delayed registration, policy denial, manual import and retry. Confirm
+  one installed file for identical bytes and verify Restore previous after login.
+- [ ] Switch targets with unsaved edits and check cancellation, mismatched-source
+  warnings, reconnect and the active default after an external profile change.
+- [ ] Test Ctrl and Shift clicks, linked-channel undo, fractional scaling and
+  preference restoration. Check repeated edits, closing during preview, timeout,
+  interrupted recovery and another instance on the approved setup.

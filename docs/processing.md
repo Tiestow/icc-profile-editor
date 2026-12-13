@@ -115,3 +115,29 @@ are named `$XDG_DATA_HOME/icc/icc-editor-<sha256>.icc`. State under
 `$XDG_STATE_HOME/icc-profile-editor/` includes the recovery journal
 `preview.json`, an advisory lock, and previous profile paths keyed by a hash
 of display identity. Data and state default to ~/.local/share and ~/.local/state.
+
+## Storage and migration
+
+Only absolute XDG overrides are used. Missing, empty or relative values select
+the defaults below. No cache directory is required during ordinary editing.
+
+| Variable | Default | Contents |
+| --- | --- | --- |
+| XDG_DATA_HOME | `~/.local/share` | Presets, icc, applications and icons |
+| XDG_CONFIG_HOME | `~/.config` | `icc-profile-editor/settings.json` |
+| XDG_STATE_HOME | `~/.local/state` | Previous defaults and preview recovery |
+| XDG_CACHE_HOME | `~/.cache` | Reserved |
+
+When the destination library is absent, the editor validates and copies
+`~/.local/data/icc-profile-editor/presets.json` without replacing any destination.
+The original stays in place. Invalid libraries and symbolic links are skipped.
+If both libraries exist, the new one takes precedence. To retrieve a missing
+preset, export it as a single JSON record from the older library and import
+that record via Presets. Existing ICC files are never migrated. Run the
+launcher installer again to populate the corrected applications and icons folders.
+
+Settings version 1 stores the theme, percentage, gamma and temperature click
+steps, timeout in seconds, Qt geometry as hexadecimal, three splitter sizes
+and sidebar and inspector visibility. Invalid values fall back to defaults.
+Window placement depends on compositor policy. Preferences are saved on normal
+close. Neither display selection nor preview is resumed at startup.

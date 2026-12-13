@@ -33,7 +33,23 @@ installer after moving it. To remove the launcher, remove only
 `applications/icc-profile-editor.desktop` and
 `icons/hicolor/scalable/apps/icc-profile-editor.svg` under your XDG data home.
 
-## First edit
+## Match two displays
+
+1. Select the **Target monitor** by connector and choose **Open current profile**.
+   Check **Source** against the default shown in the sidebar.
+2. Open **Patterns** and put the same white or gray image on both monitors.
+3. Enable **Live preview** on the target. Match whites with RGB gain, then
+   compare midtones with gamma and near-black steps with Black lift.
+4. Cancel to restore the previous ramps while keeping edits. **Export ICC**
+   writes a new file. **Apply** installs a copy and requests a new default.
+   **Save preset** keeps adjustments for reuse.
+
+The **Basic** tab keeps the workflow available. **Settings** controls click
+increments and the 20-second preview timer. Advanced hue and saturation
+controls affect the application's patterns only. For upgrades, see
+[preset migration and preferences](docs/processing.md#storage-and-migration).
+
+## First offline edit
 
 1. Open a copy or original monitor profile via **File → Open**. Existing files
    are read-only to the editor. Leave the monitor selector on **Offline editing**.
@@ -72,7 +88,8 @@ You can pass one ICC path to either entry point.
 
 - [Architecture and decisions](docs/decisions/0001-desktop.md)
 - [ICC processing and preset format](docs/processing.md)
-- [Implementation checkpoints](tasks/todo.md)
+- [Stabilization checklist](tasks/stabilization.md)
+- [Installation and recovery decisions](docs/decisions/0002-stabilization.md)
 
 The application is [MIT licensed](LICENSE). Imported engineering guidance has
 its [own attribution and license](docs/engineering/LICENSE).
