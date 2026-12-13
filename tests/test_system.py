@@ -167,3 +167,52 @@ def test_partial_install(tmp_path, monkeypatch, stage):
     with pytest.raises(RuntimeError, match=stage) as error:
         Manager(api, tmp_path).install(left, srgb())
     assert "GNOME" in str(error.value)
+
+
+def test_retry_existing_auto_activation_preserves_restore(tmp_path, monkeypatch):
+    import hashlib
+    from dataclasses import replace
+
+    from icc_editor.lcms import srgb
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    api = Fake()
+    m = Manager(api, tmp_path)
+    data = srgb()
+    path = (
+        tmp_path / "icc" / ("icc-editor-" + hashlib.sha256(data).hexdigest() + ".icc")
+    )
+    path.parent.mkdir()
+    path.write_bytes(data)
+
+    def lookup(file):
+        api.devices[0] = replace(left, profiles=(b, a))
+        return b
+
+    api.lookup = lookup
+    m.install(left, data)
+    m.restore(api.devices[0])
+    assert api.devices[0] == left
+
+
+def test_changed_path_same_identity_blocks_activation(tmp_path):
+    from dataclasses import replace
+
+    api = Fake()
+    api.devices = [replace(left, path="/replacement")]
+    with pytest.raises(RuntimeError, match="changed"):
+        Manager(api, tmp_path).assign(left, b)
+    assert not api.calls
+
+
+def test_set_existing_refuses_black(tmp_path):
+    from icc_editor.lcms import srgb
+    from icc_editor.profile import Profile
+    from icc_editor.writer import render
+
+    file = tmp_path / "black.icc"
+    file.write_bytes(render(Profile(srgb()), "Test", {"brightness": 0}))
+    api = Fake()
+    with pytest.raises(ValueError, match="too dark"):
+        Manager(api, tmp_path).select_existing(left, Entry("/c", "Black", str(file)))
+    assert not api.calls

@@ -136,13 +136,19 @@ class Manager:
         except Exception as exc:
             raise RuntimeError(f"Activation failed. {exc}") from exc
 
-    def restore(self, d):
+    def select_existing(self, d, entry):
+        check_output(Profile.open(entry.file).base)
+        self.assign(d, entry)
+
+    def previous_entry(self, d):
         path = self.previous(d)
         for entry in d.profiles:
             if entry.path == path:
-                self.assign(d, entry)
-                return
+                return entry
         raise RuntimeError("No previous profile is available for this display")
+
+    def restore(self, d):
+        self.assign(d, self.previous_entry(d))
 
     def registered(self, d, path, data):
         deadline = time.monotonic() + REGISTRATION_WAIT
@@ -200,6 +206,8 @@ class Manager:
             verify_file(path, data)
             current = self.target(d)
             if current.profiles[:1] == (entry,):
+                if d.profiles[:1] != (entry,):
+                    self.remember(d)
                 return
             self.current(d)
         except Exception as exc:

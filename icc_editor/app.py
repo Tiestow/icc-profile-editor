@@ -69,9 +69,10 @@ class Window(W.QMainWindow):
         command(file, "Quit", "Ctrl+Q", self.close, False)
         self.split = W.QSplitter()
         self.setCentralWidget(self.split)
-        self.side = W.QWidget()
-        self.side.setObjectName("sidebar")
-        self.side.setMinimumWidth(180)
+        self.side = W.QScrollArea()
+        self.side_content = W.QWidget()
+        self.side_content.setObjectName("sidebar")
+        self.side_content.setMinimumWidth(180)
         command(
             view,
             "Toggle sidebar",
@@ -79,7 +80,7 @@ class Window(W.QMainWindow):
             lambda: self.side.setVisible(not self.side.isVisible()),
             False,
         )
-        self.sidebar = W.QVBoxLayout(self.side)
+        self.sidebar = W.QVBoxLayout(self.side_content)
         self.sidebar.addWidget(label("Saved presets", True))
         self.list = W.QListWidget()
         self.list.setAccessibleName("Saved presets")
@@ -103,8 +104,6 @@ class Window(W.QMainWindow):
             ("Export JSON…", self.export_json),
         ]:
             command(presets, text, None, fn, False)
-        self.side_content = self.side
-        self.side = W.QScrollArea()
         self.side.setWidgetResizable(True)
         self.side.setFrameShape(W.QFrame.NoFrame)
         self.side.setWidget(self.side_content)
@@ -293,7 +292,17 @@ class Window(W.QMainWindow):
             box = W.QMessageBox(self)
             box.setWindowTitle("Unable to complete action")
             box.setTextFormat(Qt.PlainText)
-            box.setText(str(e))
+            if isinstance(e, OSError):
+                box.setText(
+                    e.strerror
+                    or "File operation failed. Check permissions and available space."
+                )
+            else:
+                box.setText(str(e))
+            if e.__cause__:
+                box.setDetailedText(
+                    type(e.__cause__).__name__ + " · " + str(e.__cause__)
+                )
             box.exec()
 
     def snapshot(self):
@@ -423,7 +432,7 @@ class Window(W.QMainWindow):
         )[0]
         if path:
             self.write(path)
-            self.statusBar().showMessage("Exported " + path, 5000)
+            self.statusBar().showMessage("Exported " + Path(path).name, 5000)
             return True
 
     def edit_value(self, key, value):

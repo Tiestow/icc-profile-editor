@@ -51,3 +51,25 @@ def test_migration(tmp_path, monkeypatch):
     assert (
         lib.path.parent.parent / "icons/hicolor/scalable/apps/icc-profile-editor.svg"
     ).exists()
+
+
+def test_migration_preserves_exact_bytes_and_competing_writer(tmp_path, monkeypatch):
+    from icc_editor import presets
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    old = tmp_path / ".local/data/icc-profile-editor/presets.json"
+    old.parent.mkdir(parents=True)
+    old.write_text(json.dumps([preset("Warm", {})], indent=2))
+    lib = Library()
+    assert lib.path.read_bytes() == old.read_bytes()
+    lib.path.unlink()
+    real_link = presets.os.link
+
+    def race(src, dest):
+        dest.write_text("[]")
+        real_link(src, dest)
+
+    monkeypatch.setattr(presets.os, "link", race)
+    assert not Library().items
+    assert old.is_file()

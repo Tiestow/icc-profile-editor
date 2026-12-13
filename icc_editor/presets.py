@@ -36,13 +36,25 @@ def atomic(path, data, *, exclusive=False):
             os.replace(f.name, path)
 
 
-def read_json(path):
+def json_bytes(path):
     if not path.is_file() or path.stat().st_size > 4 * 1024**2:
         raise ValueError("Invalid settings file or over 4 MiB")
+    with path.open("rb") as source:
+        data = source.read(4 * 1024**2 + 1)
+    if len(data) > 4 * 1024**2:
+        raise ValueError("File exceeds 4 MiB")
+    return data
+
+
+def parse_json(data):
     try:
-        return json.loads(path.read_bytes())
+        return json.loads(data)
     except RecursionError as exc:
         raise ValueError("Invalid JSON structure") from exc
+
+
+def read_json(path):
+    return parse_json(json_bytes(path))
 
 
 def preset(name, values, monitor="", linear=False):
@@ -94,7 +106,8 @@ class Library:
         if old.is_symlink() or old.parent.is_symlink() or not old.is_file():
             return
         try:
-            records = read_json(old)
+            data = json_bytes(old)
+            records = parse_json(data)
             if not isinstance(records, list):
                 return
             for record in records:
@@ -104,7 +117,7 @@ class Library:
         try:
             atomic(
                 self.path,
-                json.dumps(records, ensure_ascii=False).encode(),
+                data,
                 exclusive=True,
             )
         except FileExistsError:

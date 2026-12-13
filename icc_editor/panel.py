@@ -1,6 +1,7 @@
 """Serial worker for colord and Mutter. Only GUI callbacks touch widgets."""
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Event
 from time import monotonic
 
@@ -55,7 +56,12 @@ class Panel:
         section.addLayout(row(self.open, self.default))
         self.restore = button(
             "Restore previous…",
-            lambda: self.confirm("Restore the previous profile", self.manager.restore),
+            lambda: self.confirm(
+                "Restore the previous profile",
+                lambda d: self.manager.select_existing(
+                    d, self.manager.previous_entry(d)
+                ),
+            ),
         )
         section.addWidget(self.restore)
         self.countdown = label("")
@@ -173,12 +179,13 @@ class Panel:
                 + ("RGB · colord" if d.enabled else "Unavailable or mirrored")
                 + f"\nDefault   {current[:55]}"
             )
-            self.details.setToolTip(d.id)
+            self.details.setToolTip("Default profile · " + current)
             self.w.device_info.setPlainText(
-                f"{d.vendor} {d.model}\n{d.connector}\n{d.id}\nEDID  {d.edid}\n\nAssociated profiles (default first)\n"
-                + "\n\n".join(f"{p.name}\n{p.file}" for p in d.profiles)
+                f"{d.vendor} {d.model}\n{d.connector}\n\nAssociated profiles (default first)\n"
+                + "\n\n".join(f"{p.name}\n{Path(p.file).name}" for p in d.profiles)
             )
         else:
+            self.details.setToolTip("")
             self.details.setText("Select a display to apply a profile.")
             self.w.device_info.setPlainText("No monitor selected.")
         self.refresh_controls()
@@ -221,7 +228,8 @@ class Panel:
     def make_default(self):
         entry = self.entries.currentData()
         self.confirm(
-            f"Set {entry.name} as default", lambda d: self.manager.assign(d, entry)
+            f"Set {entry.name} as default",
+            lambda d: self.manager.select_existing(d, entry),
         )
 
     def install(self):
@@ -246,7 +254,7 @@ class Panel:
         msg.setText(f"{text} on {d.model} ({d.connector})?")
         msg.setStandardButtons(W.QMessageBox.Yes | W.QMessageBox.No)
         msg.setDefaultButton(W.QMessageBox.No)
-        if msg.exec() != W.QMessageBox.Yes:
+        if msg.exec() != W.QMessageBox.Yes or self.busy or self.device != d:
             return
         self.disable_live()
         self.busy = True
@@ -262,7 +270,7 @@ class Panel:
             else:
                 self.preview.exclusive(lambda: action(d))
 
-        self.submit("apply", execute)
+        self.submit("recovery" if action == self.preview.recover else "apply", execute)
         self.w.statusBar().showMessage("Updating display…", 10000)
 
     def submit(self, kind, fn):
@@ -308,7 +316,7 @@ class Panel:
         now = monotonic()
         while self.tasks and self.tasks[0][1].done():
             kind, future = self.tasks.pop(0)
-            if kind in ("apply", "rollback"):
+            if kind in ("apply", "rollback", "recovery"):
                 self.countdown.clear()
                 self.busy = False
                 self.next_scan = 0
@@ -334,7 +342,7 @@ class Panel:
             else:
                 if kind == "scan":
                     self.display(result)
-                if kind in ("apply", "rollback"):
+                if kind in ("apply", "rollback", "recovery"):
                     self.w.statusBar().showMessage(
                         "Display updated" if kind == "apply" else "Preview ended", 4000
                     )
@@ -383,7 +391,7 @@ class Panel:
 
 def future_error(exc, kind):
     reason = str(exc) or "Display service timed out"
-    if kind == "rollback":
+    if kind in ("rollback", "recovery"):
         reason = f"Restoration unverified. {reason}\nReconnect the original monitor and select its original default, then use Recover preview. If another app changed the display, check GNOME Color before retrying."
     elif kind in ("preview", "check"):
         reason = (

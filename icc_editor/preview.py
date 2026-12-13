@@ -79,6 +79,7 @@ class Preview:
                 if fingerprint(old) not in record["allowed"]:
                     raise RuntimeError("Gamma changed outside this editor")
             else:
+                check_output(np.asarray(old) / 65535)
                 record = {
                     "device": d.key,
                     "identity": [d.vendor, d.model],
@@ -129,6 +130,15 @@ class Preview:
                 )
             record = read_json(self.path)
             if (
+                not isinstance(record, dict)
+                or not {"original", "profile", "device", "allowed"} <= record.keys()
+                or not isinstance(record["allowed"], list)
+                or not isinstance(record["original"], list)
+            ):
+                raise ValueError(
+                    "Damaged preview recovery record. Verify output in GNOME Color."
+                )
+            if (
                 record.get("identity", [d.vendor, d.model]) != [d.vendor, d.model]
                 or record["device"] != d.key
                 or record["profile"] != [p.path for p in d.profiles[:1]]
@@ -144,11 +154,13 @@ class Preview:
                         "Gamma changed externally. Recovery stopped to preserve it."
                     )
                 if len(old) != 3 or any(
-                    len(c) != len(current[0])
+                    not isinstance(c, list)
+                    or len(c) != len(current[0])
                     or any(type(v) is not int or not 0 <= v <= 65535 for v in c)
                     for c in old
                 ):
                     raise ValueError("Incompatible recovery data")
+                check_output(np.asarray(old) / 65535)
                 if self.snapshot(d) != (target, current):
                     raise RuntimeError("Controller or gamma changed before restoration")
                 self.api.set_gamma(target, old)

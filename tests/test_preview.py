@@ -164,3 +164,17 @@ def test_readback_failure_retains_recovery(tmp_path):
     api.set_gamma = API.set_gamma.__get__(api)
     Preview(api, tmp_path).recover(d)
     assert api.ramps == original
+
+
+def test_unsafe_recovery_data(tmp_path):
+    import json
+
+    api = API()
+    p = Preview(api, tmp_path)
+    p.update(d, linear())
+    record = json.loads(p.path.read_text())
+    record["original"] = [[0] * 3] * 3
+    p.path.write_text(json.dumps(record))
+    with pytest.raises(ValueError):
+        p.cancel()
+    assert api.ramps[0][-1] == 65535
