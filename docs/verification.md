@@ -18,8 +18,8 @@ defaults. It included opening and rebuilding local profiles in memory.
 
 ## Automated evidence
 
-For the original revision now mapped to `4a16d62fc9d1771557876a95e94dd6d7333a803e`, 149 tests and all
-five GitHub CI jobs passed. Check [Desktop checks](https://github.com/Tiestow/icc-profile-editor/actions/workflows/ci.yml)
+At revision `4a16d62fc9d1771557876a95e94dd6d7333a803e`, 149 tests passed
+and all five GitHub CI jobs succeeded. Check [Desktop checks](https://github.com/Tiestow/icc-profile-editor/actions/workflows/ci.yml)
 for subsequent revisions.
 
 | Coverage | What it establishes |
