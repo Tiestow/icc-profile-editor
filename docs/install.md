@@ -30,9 +30,12 @@ icc-profile-editor
 
 ## From a release wheel
 
-Once published, download the matching wheel from
+Find published packages on
 [GitHub Releases](https://github.com/Tiestow/icc-profile-editor/releases).
-In a fresh directory containing that wheel, run the following for 0.1.0.
+For 0.1.0, download the wheel, `icc_profile_editor-0.1.0.tar.gz` and
+`SHA256SUMS` into an empty directory. Use the attached archive instead of
+GitHub’s automatic source download. In that directory, verify both files
+with `sha256sum -c SHA256SUMS`. Continue only if both pass.
 Use the actual downloaded filename for other versions.
 
 ```sh

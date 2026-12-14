@@ -3,9 +3,9 @@
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.0 - 2026-12-14
 
-Planned for the initial 0.1.0 release.
+[Initial public release notes](docs/release-0.1.0.md)
 
 ### Added
 

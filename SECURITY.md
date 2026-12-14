@@ -2,9 +2,7 @@
 
 ## Supported versions
 
-During preparation, 0.1.0 is the only release candidate. Report issues
-against the current candidate or the latest published version when available.
-No older release line has a separate support commitment.
+Report issues against 0.1.0. No older release line has a separate support commitment.
 
 ## Report privately
 
@@ -25,10 +23,3 @@ default in GNOME Color and follow the [recovery guide](docs/guide.md#troubleshoo
 
 Do not post original profiles, raw journals, credentials, personal paths,
 serial numbers, EDID data, device IDs or unredacted logs and screenshots.
-
-## Repository administration
-
-Before publication, the owner should plan to enable
-[private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository).
-GitHub offers it on public repositories. Enable it as soon as visibility
-allows and verify that the reporting button appears.
