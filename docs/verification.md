@@ -61,30 +61,88 @@ passing CI and human approval before merging or releasing.
 
 ## Before publication
 
-- Have the owner review repository history and provenance separately, confirm
+- [ ] Have the owner review repository history and provenance separately, confirm
   the required CI checks and human review on `main`, and arrange
   [private reporting](../SECURITY.md#repository-administration).
 - [x] Include the live [timed confirmation](screenshots/README.md#timed-confirmation)
   and review its visible content and PNG metadata for private information.
   This capture documents the decision prompt. It does not establish rollback success.
 - [ ] Recheck all [screenshots](screenshots/README.md) if replaced.
-  Set the changelog date only during an approved release.
-- Inspect wheel metadata and archive contents, including `tar -tvf` output.
-  A local setuptools source archive can expose the builder's account and
-  group in tar headers. Keep raw builds private. If distributing a source
-  archive, use a neutral build account or normalize ownership and verify
-  the resulting archive before attaching it.
+- [ ] Set the changelog date only during an approved release.
+- [ ] Build and inspect the [release archives](#release-archives). Keep raw
+  builds private because source archive headers can identify the builder.
 
-For example, from a clean checkout after building, use GNU tar to repackage
-the project's own source archive in a fresh directory. Compare file contents
-and verify the wheel builds from that archive.
+## Release archives
 
-```sh
+Run this Bash block with GNU tar from a clean 0.1.0 checkout with the development environment
+active. It builds privately, assigns numeric ownership to every source entry,
+then builds the candidate wheel from that normalized archive. It compares
+paths, modes and file bytes against the original build and checks for local
+account names. Only use the printed candidate directory after all checks pass.
+Review metadata and contents for other private information before release.
+
+```bash
+(
+set -eu
+umask 022
 stage=$(mktemp -d)
+mkdir "$stage"/{raw,source,candidate}
+python -m build --no-isolation --outdir "$stage/raw"
 archive=icc_profile_editor-0.1.0.tar.gz
-tar -xzf "dist/$archive" -C "$stage"
-tar --owner=0 --group=0 --numeric-owner -czf "$stage/$archive" \
-  -C "$stage" icc_profile_editor-0.1.0
-tar -tvf "$stage/$archive"
-python -m pip wheel --no-deps --wheel-dir "$stage" "$stage/$archive"
+tar -xpzf "$stage/raw/$archive" -C "$stage/source"
+tar --owner=0 --group=0 --numeric-owner -czf "$stage/candidate/$archive" \
+  -C "$stage/source" "${archive%.tar.gz}"
+mkdir "$stage/rebuild"
+tar -xzf "$stage/candidate/$archive" -C "$stage/rebuild"
+python -m build --wheel --no-isolation --outdir "$stage/candidate" \
+  "$stage/rebuild/${archive%.tar.gz}"
+python - "$stage" <<'PY'
+import grp, os, pwd, re, sys, tarfile, zipfile
+from pathlib import Path
+
+raw, candidate = (Path(sys.argv[1]) / name for name in ("raw", "candidate"))
+names = {pwd.getpwuid(os.getuid()).pw_name, grp.getgrgid(os.getgid()).gr_name}
+account = re.compile(rb"(?<!\w)(?:" + b"|".join(re.escape(n.encode()) for n in names)
+                     + rb")(?!\w)")
+
+
+def inspect(data):
+    if account.search(data):
+        raise SystemExit("Review possible builder identity in archive")
+
+
+def contents(directory):
+    source, = directory.glob("*.tar.gz")
+    wheel, = directory.glob("*.whl")
+    entries = {}
+    with tarfile.open(source) as tar:
+        for item in tar:
+            key = (source.name, item.name)
+            if key in entries or not (item.isfile() or item.isdir()):
+                raise SystemExit("Unexpected source entry")
+            data = tar.extractfile(item).read() if item.isfile() else b""
+            entries[key] = (item.type, item.mode, data)
+            if directory == candidate:
+                if (item.uid, item.gid, item.uname, item.gname) != (0, 0, "", ""):
+                    raise SystemExit("Unexpected source ownership")
+                inspect(item.name.encode() + b"\0" + str(item.pax_headers).encode())
+                inspect(data)
+    with zipfile.ZipFile(wheel) as package:
+        inspect(package.comment)
+        for item in package.infolist():
+            key = (wheel.name, item.filename)
+            if key in entries or item.extra:
+                raise SystemExit("Duplicate wheel entry or unexpected ZIP metadata")
+            data = package.read(item)
+            entries[key] = (item.external_attr, data)
+            inspect(item.filename.encode() + b"\0" + item.comment)
+            inspect(data)
+    return entries
+
+
+if contents(raw) != contents(candidate):
+    raise SystemExit("Package contents changed")
+print(candidate)
+PY
+)
 ```
