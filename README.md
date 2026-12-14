@@ -14,7 +14,8 @@ side, adjust RGB curves and save a new ICC profile. Your original stays intact.
 
 [Light workbench](docs/screenshots/workbench-light.png) ·
 [Dark workbench](docs/screenshots/workbench-dark.png) ·
-[Curve comparison and patterns](docs/screenshots/README.md)
+[Curve comparison and patterns](docs/screenshots/README.md) ·
+[Timed confirmation](docs/screenshots/README.md#timed-confirmation)
 
 **Visual matching** uses your judgment and a reference screen. Instrument-based
 calibration measures the display and adjusts it toward a target.

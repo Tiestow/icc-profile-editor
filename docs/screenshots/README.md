@@ -1,6 +1,6 @@
 # Screenshot guide
 
-These are captures of the running Qt application at 1440 × 900 logical pixels,
+The workbench images are captures of the running Qt application at 1440 × 900 logical pixels,
 100% scale, using the offscreen platform. They show offline editing with
 desktop services unavailable. No monitor data or hardware results are simulated.
 
@@ -24,23 +24,11 @@ to “Warm white”. Set global gamma to 1.10, green gain to 96% and blue gain t
 
 ![The Patterns tab shows a grid of color and gray patches and a button to open a synchronized comparison window](patterns.png)
 
-## Timed confirmation (owner capture pending)
+## Timed confirmation
 
-A real activation requires separate authorization. During an approved GNOME
-Wayland session, use a 1440 × 900 workbench at 100% scale. Record the original
-known-good default and verify the target. Use a mild edit with a generic
-description and the default 20-second timeout. Choose **Apply** and confirm
-the intended display only if safe. Wait for **Keep display changes?**.
+After activation, **Keep Changes** accepts the new profile. **Revert**
+requests immediate restoration of the previous profile. If the countdown
+expires, the application attempts restoration automatically. See the
+[recovery guide](../guide.md#troubleshooting) if restoration is interrupted.
 
-Press Print Screen, choose **Window**, select just the confirmation dialog
-at its natural size and capture while the countdown and both buttons are
-visible. Choose **Revert** or let the timer expire. Verify the prior default
-and output in GNOME Color. If interrupted, follow the [recovery guide](../guide.md#troubleshooting).
-
-Save as `docs/screenshots/confirmation.png` only after review. Suggested alt
-text is “Timed profile confirmation with seconds remaining before automatic
-restoration and buttons to keep changes or revert.”
-
-Inspect each PNG at full size and check metadata before committing. Exclude
-accounts, paths, notifications, serial numbers, EDID hashes, private profile
-or preset names and unrelated desktop content. Retake unsafe captures.
+![Live confirmation dialog showing 15 seconds until automatic restoration of the previous profile, with Revert and Keep Changes buttons](confirmation.png)

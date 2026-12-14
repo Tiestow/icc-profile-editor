@@ -64,7 +64,10 @@ passing CI and human approval before merging or releasing.
 - Have the owner review repository history and provenance separately, confirm
   the required CI checks and human review on `main`, and arrange
   [private reporting](../SECURITY.md#repository-administration).
-- Review the [screenshots](screenshots/README.md) for identifying information.
+- [x] Include the live [timed confirmation](screenshots/README.md#timed-confirmation)
+  and review its visible content and PNG metadata for private information.
+  This capture documents the decision prompt. It does not establish rollback success.
+- [ ] Recheck all [screenshots](screenshots/README.md) if replaced.
   Set the changelog date only during an approved release.
 - Inspect wheel metadata and archive contents, including `tar -tvf` output.
   A local setuptools source archive can expose the builder's account and
