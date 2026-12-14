@@ -59,18 +59,13 @@ An incomplete scan fails separately from advisory findings. Review system
 LittleCMS, native Qt and distribution security updates separately. Require
 passing CI and human approval before merging or releasing.
 
-## Before publication
+## Release checks
 
-- [ ] Have the owner review repository history and provenance separately, confirm
-  the required CI checks and human review on `main`, and arrange
-  [private reporting](../SECURITY.md#repository-administration).
-- [x] Include the live [timed confirmation](screenshots/README.md#timed-confirmation)
-  and review its visible content and PNG metadata for private information.
-  This capture documents the decision prompt. It does not establish rollback success.
-- [ ] Recheck all [screenshots](screenshots/README.md) if replaced.
-- [ ] Set the changelog date only during an approved release.
-- [ ] Build and inspect the [release archives](#release-archives). Keep raw
-  builds private because source archive headers can identify the builder.
+Review the [release notes](release-0.1.0.md), dated changelog and installation
+instructions together. Recheck any changed [screenshots](screenshots/README.md)
+and their metadata. Build and inspect the archives below, then generate
+`SHA256SUMS` from the candidate wheel and source archive and verify both
+with `sha256sum -c SHA256SUMS`.
 
 ## Release archives
 
