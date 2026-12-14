@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ICC Profile Editor
+Comment=Inspect display profiles and match monitors visually
+Exec=icc-profile-editor %f
+Icon=icc-profile-editor
+Terminal=false
+Categories=Graphics;
+MimeType=application/vnd.iccprofile;
